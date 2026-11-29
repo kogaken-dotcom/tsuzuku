@@ -726,9 +726,13 @@ function pillarsCard() {
 }
 
 function renderWork() {
-  return `${reportCard()}${goalCard()}${hypoCard()}${meetingCard()}${followCard()}${ioifCard()}${abcCard()}${reviewCard()}${metricsCard()}${principlesCard()}`;
+  return [
+    keyed('report', reportCard()), keyed('goal', goalCard()), keyed('meeting', meetingCard()), keyed('hypo', hypoCard()),
+    keyed('follow', followCard()), keyed('ioif', ioifCard()), keyed('review', reviewCard()), keyed('abc', abcCard()),
+    keyed('kpi', metricsCard()), keyed('principles', principlesCard()),
+  ].join('') + '<div class="small muted" style="text-align:center;margin:4px 0 12px">見出しをタップで開く・閉じる</div>';
 }
-function openForm(html) { $('#formBody').innerHTML = html; $('#formDialog').showModal(); }
+function openForm(html) { $('#formBody').innerHTML = html; const d = $('#formDialog'); if (!d.open) d.showModal(); d.scrollTop = 0; }
 
 /* ---------- routines（毎日のルーティーン） ---------- */
 const ROUTINE_TEMPLATES = [
@@ -1405,57 +1409,196 @@ function todoRow(t) {
   </div>`;
 }
 
-function renderToday() {
-  if (onb || (!activeHabits().length && !S.settings.skipOnb)) return renderOnboarding();
-  const k = todayKey(), d = new Date();
-  const todayHabits = activeHabits().filter((h) => isSched(h, d));
-  const rest = activeHabits().filter((h) => !isSched(h, d));
-  const p = todayProgress(), rem = p.sched - p.done;
-  const now = Date.now();
-  const open = S.todos.filter((t) => !t.done && (!t.date || t.date <= k)).sort((a, b) =>
-    ((b.due && b.due < now) - (a.due && a.due < now)) || ((a.due || Infinity) - (b.due || Infinity)) || (b.frog - a.frog) || (a.createdAt < b.createdAt ? -1 : 1));
-  const doneT = S.todos.filter((t) => t.done && t.doneAt === k);
-  const msg = p.sched === 0 ? '今日は習慣オフの日'
-    : rem === 0 ? '⭐ パーフェクト！今日は完全勝利'
-      : p.done === 0 ? '最初の1つで流れを作ろう'
-        : rem === 1 ? '残り1つでパーフェクト！' : `残り${rem}つ。このまま押し切れ`;
-
-  return `
-  ${banners()}
-  ${compassCard()}
-  ${heroCard()}
-  ${timelineCard()}
-  ${activityCard()}
-  ${routinesCard()}
-
-  <section class="card">
-    <div class="today-head">
-      <div><span class="big-frac">${p.done}<small> / ${p.sched}</small></span><span class="muted small"> 今日の習慣</span></div>
-      <div class="today-msg ${rem === 0 && p.sched ? 'win' : ''}">${msg}</div>
+/* ----- 今日の画面：上から「連続と基準」「活動量」「今日やること」の3つだけ ----- */
+function topCard() {
+  const streak = dayStreak(), best = Math.max(S.bestStreak, streak), tk = todayKey(), lit = winsOn(tk) > 0;
+  let chain = '';
+  for (let i = 13; i >= 0; i--) {
+    const k = dkey(addDays(new Date(), -i)), w = winsOn(k);
+    const cls = k < S.createdAt ? 'pre' : w > 0 ? 'on' : S.frozen[k] ? 'shield' : k === tk ? 'pending' : 'off';
+    chain += `<i class="link ${cls}" title="${md(k)}">${cls === 'shield' ? '🛡️' : ''}</i>`;
+  }
+  const ps = parsePrinciples(W().principles);
+  const line = ps.length ? ps[(hashStr(tk) + compassOffset) % ps.length] : mindsetQ();
+  const goal = streak > 0 && streak >= best ? '🏆 自己ベスト更新中' : `ベスト${best}日まで あと${best - streak}日`;
+  return `<section class="top ${lit ? 'lit' : ''}">
+    <div class="top-row">
+      <div class="top-streak"><b>${streak}</b><span>日連続</span></div>
+      <div class="top-right2"><div class="top-flame">${lit ? '🔥' : '🕯️'}</div><div class="top-best">${goal}</div></div>
     </div>
-    ${p.sched ? `<div class="segbar">${todayHabits.map((h) => `<i class="${logOf(h, k) ? 'on' : ''}" style="--hc:${colorOf(h)}" title="${esc(h.name)}"></i>`).join('')}</div>` : ''}
-    ${todayHabits.length ? todayHabits.map(habitRow).join('') : '<div class="empty small">今日の習慣はなし</div>'}
-    ${rest.length ? `<div class="small muted" style="margin-top:6px">今日はオフ：${rest.map((h) => esc(h.emoji + h.name)).join('、')}</div>` : ''}
-    <button class="addbtn" data-act="addhabit">＋ 習慣を追加</button>
-    ${todayHabits.length ? '<div class="small muted" style="text-align:center;margin-top:6px">左のボタンでクリア・名前をタップで編集</div>' : ''}
-  </section>
-
-  <section class="card">
-    <h2>✅ やること <span class="sub">${doneT.length ? `今日 ${doneT.length}件 完了` : ''}</span></h2>
-    <div class="modes">
-      <button type="button" data-act="todomode" data-m="" class="${todoMode === '' ? 'on' : ''}">✅ ふつう</button>
-      <button type="button" data-act="todomode" data-m="insight" class="${todoMode === 'insight' ? 'on' : ''}">💡 気づき → 24時間以内</button>
-      <button type="button" data-act="todomode" data-m="regret" class="${todoMode === 'regret' ? 'on' : ''}">😤 悔しい → 今日中</button>
-    </div>
-    <form class="todo-add" id="todoForm">
-      <input id="todoInput" placeholder="${todoMode === 'insight' ? '気づいたこと → どう動く？' : todoMode === 'regret' ? '悔しかったこと → 今日やる一つの行動は？' : 'やることを追加…'}" autocomplete="off">
-      <button class="primary" type="submit">追加</button>
-    </form>
-    ${open.length >= 2 && !open.some((t) => t.frog) ? '<div class="small muted" style="margin-bottom:4px">☆で「最重要」に指定 → 一番上に固定</div>' : ''}
-    ${open.map(todoRow).join('')}
-    ${doneT.map(todoRow).join('')}
-    ${!open.length && !doneT.length ? '<div class="empty small">頭の中のタスクを全部書き出そう</div>' : ''}
+    <div class="chain">${chain}</div>
+    <button class="top-line" data-act="compassnext" title="タップで次の基準">🧭 ${esc(line)}</button>
+    ${goalStrip()}
   </section>`;
+}
+
+function activityMini() {
+  const k = todayKey(), ms = W().metrics;
+  if (!ms.length) return '';
+  const met = activityMetOn(k);
+  const remain = metricsWithMin().reduce((a, m) => a + Math.max(0, m.min - actOn(k, m)), 0);
+  return `<section class="card actmini ${met ? 'met' : ''}">
+    <div class="am-head"><b>📊 活動量</b><span>${met ? '✔ 最低ラインクリア' : `最低ラインまで あと${remain}`}</span></div>
+    <div class="am-grid">${ms.map((m) => {
+      const v = actOn(k, m), ok = m.min && v >= m.min;
+      return `<div class="am ${ok ? 'ok' : ''}">
+        <button class="am-plus" data-act="actplus" data-id="${m.id}" aria-label="${esc(m.name)}を1増やす"><b>${v}</b><small>${m.min ? `/${m.min}` : ''}</small><span>${esc(m.name)}</span></button>
+        <button class="am-minus" data-act="actminus" data-id="${m.id}" aria-label="${esc(m.name)}を1減らす">−</button>
+      </div>`;
+    }).join('')}</div>
+    <div class="am-hint">タップで＋1</div>
+  </section>`;
+}
+
+function itemRow(o) {
+  return `<div class="it ${o.done ? 'done' : ''} ${o.state || ''}" style="--hc:${o.color}">
+    ${o.time ? `<div class="it-time">${o.time}</div>` : ''}
+    <button class="it-check" data-act="${o.act}" data-id="${o.id}" aria-label="${esc(o.title)}">${o.done ? '✔' : esc(o.emoji)}</button>
+    <div class="it-body" ${o.edit ? `data-act="${o.edit}" data-id="${o.id}"` : ''}>
+      <div class="it-title">${esc(o.title)}${o.state === 'now' ? '<em>いま</em>' : ''}</div>
+      ${o.meta ? `<div class="it-meta">${o.meta}</div>` : ''}
+    </div>
+  </div>`;
+}
+function routineRow(r, time, state) {
+  const k = todayKey(), log = rlogOf(r, k), checked = log ? log.checked : [];
+  const done = routineDone(r, k), n = r.steps.filter((s) => checked.includes(s.id)).length;
+  const open = openRoutines.has(r.id);
+  const nextIdx = r.steps.findIndex((s) => !checked.includes(s.id));
+  return `<div class="it ${done ? 'done' : ''} ${state || ''}" style="--hc:${colorOf(r)}">
+    ${time ? `<div class="it-time">${time}</div>` : ''}
+    <button class="it-check" data-act="ropen" data-id="${r.id}" aria-label="${esc(r.name)}の手順">${done ? '✔' : esc(r.emoji)}</button>
+    <div class="it-body" data-act="ropen" data-id="${r.id}">
+      <div class="it-title">${esc(r.name)}${state === 'now' ? '<em>いま</em>' : ''}</div>
+      <div class="it-meta">${state === 'late' && !done ? '⚠️ 過ぎた。今からでも ・ ' : ''}手順 ${n}/${r.steps.length} ${open ? '▴' : '▾'}</div>
+    </div>
+    <button class="it-edit" data-act="editroutine" data-id="${r.id}" aria-label="編集">✎</button>
+  </div>
+  ${open ? `<div class="it-steps" style="--hc:${colorOf(r)}">${r.steps.map((s, i) => `<button class="step ${checked.includes(s.id) ? 'on' : ''} ${i === nextIdx ? 'next' : ''}" data-act="step" data-rid="${r.id}" data-sid="${s.id}"><span class="sc">${checked.includes(s.id) ? '✔' : i + 1}</span><span class="st">${esc(s.text)}</span></button>`).join('')}</div>` : ''}`;
+}
+function todoItem(t) {
+  const over = !t.done && t.due && t.due < Date.now();
+  const dl = dueLabel(t);
+  return `<div class="it todo-it ${t.done ? 'done' : ''} ${over ? 'late' : ''} ${t.frog && !t.done ? 'star' : ''}" style="--hc:#7d8796">
+    <button class="it-check sm" data-act="todo" data-id="${t.id}" aria-label="完了">${t.done ? '✔' : ''}</button>
+    <div class="it-body"><div class="it-title">${TODO_KIND[t.kind] ? `${TODO_KIND[t.kind]} ` : ''}${esc(t.text)}</div>${dl ? `<div class="it-meta">${dl}</div>` : ''}</div>
+    ${t.done ? '' : `<button class="it-edit ${t.frog ? 'on' : ''}" data-act="star" data-id="${t.id}" aria-label="最重要にする">${t.frog ? '★' : '☆'}</button>`}
+    <button class="it-edit" data-act="deltodo" data-id="${t.id}" aria-label="削除">✕</button>
+  </div>`;
+}
+
+function todayList() {
+  const d = new Date(), k = todayKey(), now = nowMin(), ts = Date.now();
+  const timed = timelineItems(d);
+  const freeR = activeRoutines().filter((r) => isSched(r, d) && !r.time);
+  const freeH = activeHabits().filter((h) => isSched(h, d) && !h.remindAt);
+  const open = S.todos.filter((t) => !t.done && (!t.date || t.date <= k)).sort((a, b) =>
+    ((b.due && b.due < ts) - (a.due && a.due < ts)) || ((a.due || Infinity) - (b.due || Infinity)) || (b.frog - a.frog) || (a.createdAt < b.createdAt ? -1 : 1));
+  const doneT = S.todos.filter((t) => t.done && t.doneAt === k);
+  const total = timed.length + freeR.length + freeH.length + open.length + doneT.length;
+  const doneN = timed.filter((i) => i.done).length + freeR.filter((r) => routineDone(r, k)).length + freeH.filter((h) => logOf(h, k)).length + doneT.length;
+  let html = '';
+  if (timed.length) {
+    html += '<div class="sec-l">⏰ 時間が決まっていること</div>';
+    let line = false;
+    const nowLine = `<div class="tl-line"><span>いま ${fmtMin(now)}</span></div>`;
+    timed.forEach((i) => {
+      const t = toMin(i.time);
+      if (!line && t > now) { html += nowLine; line = true; }
+      const state = i.done ? '' : (t <= now && now < t + i.minutes) ? 'now' : (t + i.minutes <= now ? 'late' : '');
+      if (i.kind === 'routine') { html += routineRow(S.routines.find((x) => x.id === i.id), i.time, state); return; }
+      html += itemRow({
+        act: i.kind === 'block' ? 'block' : 'habit', id: i.id, done: i.done, emoji: i.emoji, title: i.title, time: i.time, state, color: i.color,
+        edit: i.kind === 'block' ? 'editblock' : 'edithabit',
+        meta: state === 'late' ? '⚠️ 過ぎた。今からでもやろう' : i.done ? esc(i.sub) : (i.kind === 'block' ? `${i.minutes}分` : ''),
+      });
+    });
+    if (!line) html += nowLine;
+  }
+  if (freeR.length || freeH.length) {
+    html += '<div class="sec-l">🔁 今日の習慣</div>';
+    freeR.forEach((r) => { html += routineRow(r, '', ''); });
+    freeH.forEach((h) => {
+      const done = !!logOf(h, k);
+      html += itemRow({ act: 'habit', id: h.id, done, emoji: h.emoji, title: h.name, color: colorOf(h), edit: 'edithabit',
+        meta: done ? `${totalOf(h)}回目` : (h.tiny ? `最低ライン：${esc(h.tiny)}` : '') });
+    });
+  }
+  html += '<div class="sec-l">✅ やること</div>';
+  html += open.map(todoItem).join('') + doneT.map(todoItem).join('');
+  html += '<form class="todo-add slim" id="todoForm"><input id="todoInput" placeholder="やることを追加…" autocomplete="off"><button class="primary" type="submit">追加</button></form>';
+  const pct = total ? Math.round((doneN / total) * 100) : 0;
+  return `<section class="card list">
+    <div class="list-head"><b>今日やること</b><span>${doneN} / ${total} 完了</span></div>
+    <div class="list-bar"><i style="width:${pct}%"></i></div>
+    ${html}
+  </section>`;
+}
+
+function renderToday() {
+  const nothing = !activeHabits().length && !activeBlocks().length && !activeRoutines().length;
+  if (onb || (nothing && !S.settings.skipOnb)) return renderOnboarding();
+  const box = document.createElement('div');
+  box.innerHTML = banners();
+  const banner = box.firstElementChild ? box.firstElementChild.outerHTML : ''; // お知らせは最優先の1つだけ
+  return `${banner}${topCard()}${activityMini()}${todayList()}`;
+}
+
+/* ----- 右下の＋：すべての追加をここから ----- */
+function openAdd() {
+  openForm(`<div class="addsheet">
+    <h2>何を追加する？</h2>
+    <form id="quickForm">
+      <input name="t" placeholder="やること・気づき・学んだことを入力" autocomplete="off">
+      <div class="qbtns">
+        <button name="k" value="">✅ やること</button>
+        <button name="k" value="insight">💡 気づき<small>24時間以内</small></button>
+        <button name="k" value="regret">😤 悔しい<small>今日中</small></button>
+        <button name="k" value="learn">🎤 学んだこと<small>→ 人に話す</small></button>
+      </div>
+    </form>
+    <div class="g-sub" style="margin-top:14px">記録する・決める</div>
+    <div class="agrid">
+      <button data-act="fab-meeting">🤝<span>面談を記録</span></button>
+      <button data-act="fab-contract">📞<span>契約を記録</span></button>
+      <button data-act="fab-report">📝<span>日報を書く</span></button>
+      <button data-act="fab-block">⏰<span>時間の予定</span></button>
+      <button data-act="fab-habit">🔁<span>習慣</span></button>
+      <button data-act="fab-routine">📋<span>ルーティーン</span></button>
+    </div>
+    <button type="button" class="ghost" data-act="closeform" style="width:100%;margin-top:12px">閉じる</button>
+  </div>`);
+}
+function openContractSheet() {
+  openForm(`<form id="contractForm">
+    <h2>📞 契約を記録</h2>
+    <label>契約者（イニシャル推奨）<input name="who" autocomplete="off"></label>
+    <label>契約日<input type="date" name="date" value="${todayKey()}"></label>
+    <div class="small muted" style="margin-bottom:12px">翌日・1週間後・1か月後のフォロー連絡が、その日の「やること」に自動で入ります</div>
+    <div class="dialog-actions"><span class="spacer"></span><button type="button" class="ghost" data-act="closeform">キャンセル</button><button class="primary">記録</button></div>
+  </form>`);
+}
+
+/* ----- たためる見出し（仕事・成長タブ） ----- */
+const UI_KEY = 'tsuzuku-ui';
+let uiOpen = {};
+try { uiOpen = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); } catch (e) { uiOpen = {}; }
+const DEFAULT_OPEN = new Set(['report', 'cum', 'week', 'cal']);
+const keyed = (key, html) => html.replace('<section class="card', `<section data-key="${key}" class="card`);
+function applyCollapse() {
+  document.querySelectorAll('#view [data-key]').forEach((c) => {
+    const k = c.dataset.key;
+    const open = uiOpen[k] ?? DEFAULT_OPEN.has(k);
+    c.classList.add('collapsible');
+    c.classList.toggle('collapsed', !open);
+  });
+}
+function toggleCard(c) {
+  const k = c.dataset.key;
+  const open = c.classList.contains('collapsed');
+  uiOpen[k] = open;
+  try { localStorage.setItem(UI_KEY, JSON.stringify(uiOpen)); } catch (e) { /* noop */ }
+  c.classList.toggle('collapsed', !open);
 }
 
 /* ---------- charts ---------- */
@@ -1642,15 +1785,15 @@ function renderLog() {
     <div class="tile t2"><span class="v">${Math.max(S.bestStreak, dayStreak())}<em>日</em></span><small>自己ベスト連続</small></div>
     <div class="tile t3"><span class="v">${active}<em>/${today.getDate()}</em></span><small>今月 動いた日</small></div>
   </section>
-  ${pillarsCard()}
-  ${cumulativeChart()}
-  ${weeklyChart()}
-  ${calendarCard()}
-  ${habitsCard()}
-  ${blockStatsCard()}
-  ${routineStatsCard()}
+  ${keyed('pillars', pillarsCard())}
+  ${keyed('cum', cumulativeChart())}
+  ${keyed('week', weeklyChart())}
+  ${keyed('cal', calendarCard())}
+  ${keyed('habits', habitsCard())}
+  ${keyed('blocks', blockStatsCard())}
+  ${keyed('routines', routineStatsCard())}
 
-  <section class="card">
+  <section data-key="ach" class="card">
     <h2>🏅 実績 <span class="sub">${unlocked} / ${ACHIEVEMENTS.length}</span></h2>
     <div class="achs">
       ${ACHIEVEMENTS.map(([id, icon, name, desc, tier]) => {
@@ -1660,7 +1803,7 @@ function renderLog() {
     </div>
   </section>
 
-  <section class="card">
+  <section data-key="journal" class="card">
     <h2>📝 ひとこと日誌</h2>
     <div class="moods">${MOODS.map((m, i) => `<button data-act="mood" data-i="${i}" class="${mood === i ? 'on' : ''}">${m}</button>`).join('')}</div>
     <textarea id="journalText" rows="3" placeholder="今日の勝ちポイントを1つ（例：雨でも走った）">${esc(j.text || '')}</textarea>
@@ -1768,6 +1911,7 @@ function render() {
   renderTop();
   hideChartHover();
   $('#view').innerHTML = tab === 'log' ? renderLog() : tab === 'work' ? renderWork() : renderToday();
+  applyCollapse();
   document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   if ($('#settingsDialog').open) $('#settingsBody').innerHTML = renderSettings();
 }
@@ -1828,6 +1972,8 @@ $('#tabbar').addEventListener('click', (e) => {
 });
 
 document.addEventListener('click', (e) => {
+  const head = e.target.closest('.collapsible > h2');
+  if (head && !e.target.closest('button, a, input, select')) { toggleCard(head.parentElement); return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const { act, id } = b.dataset;
@@ -1839,6 +1985,14 @@ document.addEventListener('click', (e) => {
     case 'addroutine': openRoutine(null, null); break;
     case 'editroutine': { const r = S.routines.find((x) => x.id === id); if (r) openRoutine(r); break; }
     case 'rtpl': { const t = ROUTINE_TEMPLATES[Number(b.dataset.i)]; rfe('emoji').value = t.emoji; rfe('name').value = t.name; rfe('time').value = t.time; rfe('steps').value = t.steps.join('\n'); break; }
+    // ＋ボタン
+    case 'fab': openAdd(); break;
+    case 'fab-meeting': openMeeting(); break;
+    case 'fab-contract': openContractSheet(); break;
+    case 'fab-block': openBlock(null); break;
+    case 'fab-report': $('#formDialog').close(); tab = 'work'; render(); { const r = document.querySelector('[data-key=report]'); if (r) { if (r.classList.contains('collapsed')) toggleCard(r); r.scrollIntoView({ block: 'start' }); } } break;
+    case 'fab-habit': $('#formDialog').close(); tab = 'today'; onb = { step: 1 }; render(); window.scrollTo({ top: 0 }); break;
+    case 'fab-routine': $('#formDialog').close(); openRoutine(null, null); break;
     // タイムテーブル
     case 'block': toggleBlock(id); break;
     case 'addblock': openBlock(null); break;
@@ -1950,7 +2104,23 @@ document.addEventListener('submit', (e) => {
   else if (id === 'goalForm') { if (!saveGoal(e.target)) e.preventDefault(); }
   else if (id === 'blockForm') { if (!saveBlock(e.target)) e.preventDefault(); }
   else if (id === 'meetingForm') { saveMeeting(e.target); }
-  else if (id === 'contractForm') { e.preventDefault(); saveContract(e.target); }
+  else if (id === 'contractForm') { e.preventDefault(); saveContract(e.target); if ($('#formDialog').open && e.target.closest('#formDialog')) $('#formDialog').close(); }
+  else if (id === 'quickForm') {
+    e.preventDefault();
+    const text = e.target.elements.namedItem('t').value.trim();
+    const kind = e.submitter ? e.submitter.value : '';
+    if (!text) { toast('先に内容を入力してください'); e.target.elements.namedItem('t').focus(); return; }
+    $('#formDialog').close();
+    if (kind === 'learn') {
+      W().inputs.push({ id: uid(), date: todayKey(), text });
+      S.todos.push({ id: uid(), text: `「${text}」を人に話す・使ってみる`, frog: false, done: false, doneAt: null, createdAt: todayKey(), kind: 'output', due: Date.now() + 86400000, date: null });
+      toast('🎤 24時間以内にアウトプットしよう');
+      tab = 'today'; save(); render();
+    } else {
+      tab = 'today'; todoMode = kind; addTodo(text); todoMode = '';
+      if (!kind) toast('✅ やることに追加しました');
+    }
+  }
   else if (id === 'reviewForm') {
     e.preventDefault();
     const a = REVIEW_QS.map((_, i) => e.target.elements.namedItem(`q${i}`).value.trim());
@@ -2110,7 +2280,7 @@ function nextCeleb() {
 $('#celebrate').addEventListener('close', () => setTimeout(nextCeleb, 250));
 function pulse() {
   requestAnimationFrame(() => {
-    const p = document.querySelector('.hero');
+    const p = document.querySelector('.top');
     if (p) { p.classList.remove('pop'); void p.offsetWidth; p.classList.add('pop'); }
   });
 }
