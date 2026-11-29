@@ -1922,6 +1922,8 @@ function render() {
   hideChartHover();
   $('#view').innerHTML = tab === 'log' ? renderLog() : tab === 'work' ? renderWork() : renderToday();
   applyCollapse();
+  // 最初のガイド画面では＋ボタンを出さない（ボタンに重なって押せなくなるため）
+  $('#fab').hidden = tab === 'today' && !!document.querySelector('#view .onb');
   document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   if ($('#settingsDialog').open) $('#settingsBody').innerHTML = renderSettings();
 }
@@ -2407,20 +2409,20 @@ function gcalSection() {
       <details class="setup"><summary>📱 iPhoneのホーム画面にウィジェットを置く</summary>
         <ol>
           <li>App Storeで無料アプリ「<b>Scriptable</b>」を入れる</li>
-          <li><button class="ghost" data-act="widgetcopy">ウィジェット用スクリプトをコピー</button></li>
+          <li><button class="primary step-btn" data-act="widgetcopy">📋 ウィジェット用スクリプトをコピー</button><textarea class="copy-area" data-copy="widget" readonly hidden></textarea></li>
           <li>Scriptableを開き、右上の「＋」→ 貼り付け → 上の名前を「つづく」に変更 →「Done」</li>
           <li>ホーム画面を長押し → 左上の「＋」→「Scriptable」→ <b>中サイズ</b>を追加</li>
           <li>追加したウィジェットを長押し →「ウィジェットを編集」→ Script で「つづく」を選ぶ</li>
         </ol>
         <div class="small muted">ウィジェットには、日程の円・連続日数・今日の完了数・このあとの予定が出ます。約15分ごとに更新され、タップするとこのアプリが開きます。</div>
       </details>
-      <textarea id="copyArea" class="copy-area" readonly hidden></textarea>`;
+`;
   }
   return `<h3>📅 Googleカレンダー・ウィジェット</h3>
     <div class="small muted" style="margin-bottom:6px">Googleカレンダーの予定を、日程の円と「今日やること」に表示します。iPhoneのウィジェットも、この連携で使えるようになります。</div>
     <details class="setup" open><summary>連携のしかた（約5分・パソコンがおすすめ）</summary>
       <ol>
-        <li><button class="ghost" data-act="gcalcopy">連携用スクリプトをコピー</button></li>
+        <li><button class="primary step-btn" data-act="gcalcopy">📋 連携用スクリプトをコピー</button><textarea class="copy-area" data-copy="gcal" readonly hidden></textarea></li>
         <li>ブラウザで <b>script.google.com</b> を開き、「新しいプロジェクト」→ 最初から入っている文字を全部消して貼り付け → 💾 保存</li>
         <li>上のメニューで関数「test」を選んで「▶ 実行」→「権限を確認」→ 自分のアカウント →「詳細」→「（プロジェクト名）に移動」→「許可」</li>
         <li>右上の「デプロイ」→「新しいデプロイ」→ 種類の⚙️で「ウェブアプリ」→ 次のユーザーとして実行「自分」・アクセスできるユーザー「全員」→「デプロイ」</li>
@@ -2429,14 +2431,18 @@ function gcalSection() {
       <div class="todo-add"><input id="gcalUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"><button class="primary" data-act="gcalsave">接続</button></div>
       <div class="small muted">予定はあなたのGoogleアカウントから、この端末に直接読み込まれます。アクセスを「全員」にしても、この端末で作った合言葉がないと中身は読めません。</div>
     </details>
-    <textarea id="copyArea" class="copy-area" readonly hidden></textarea>`;
+`;
 }
 function showCopy(kind) {
   const text = scriptFor(kind);
   if (!text) { loadTemplates(); toast('準備中です。もう一度押してください'); return; }
   copyText(text);
-  const ta = $('#copyArea');
-  if (ta) { ta.value = text; ta.hidden = false; } // 自動コピーできない端末向けに、全文も表示
+  const ta = document.querySelector(`.copy-area[data-copy="${kind}"]`);
+  if (ta) { // 自動でコピーできない端末向けに、ボタンのすぐ下に全文を出して選択しておく
+    ta.value = text; ta.hidden = false;
+    ta.scrollIntoView({ block: 'nearest' });
+    ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, text.length);
+  }
   toast(kind === 'gcal' ? '📋 連携用スクリプトをコピーしました' : '📋 ウィジェット用スクリプトをコピーしました');
 }
 
@@ -2626,6 +2632,14 @@ render();
 if (location.search) { handleParams(location.search); history.replaceState(null, '', location.pathname); }
 S.lastOpen = todayKey();
 save();
+
+// iPhoneでキーボードが出ても、入力中の欄が隠れないようにする
+document.addEventListener('focusin', (e) => {
+  const el = e.target;
+  if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !el.readOnly && el.closest('dialog')) {
+    setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 350);
+  }
+});
 
 // Googleカレンダー：起動時・画面に戻ったとき（5分以上たっていたら）・15分ごとに同期
 syncGcal(false);

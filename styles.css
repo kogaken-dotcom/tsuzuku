@@ -668,3 +668,12 @@ details.setup .todo-add { margin-top: 6px; }
 details.setup input { background: var(--card); }
 .copy-area { margin-top: 8px; font-family: ui-monospace, Menlo, Consolas, monospace; height: 120px; }
 .small.danger { color: var(--danger); }
+
+/* ---------- 押せない・見えない対策 ---------- */
+#fab[hidden] { display: none; }
+/* 入力画面は上寄せ＋見えている高さ（キーボードを除く）に合わせ、中でスクロールできるように */
+dialog { margin: max(12px, env(safe-area-inset-top)) auto auto; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.sheet { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+.step-btn { width: 100%; padding: 12px 14px; font-size: 15px; }
+details.setup ol li .copy-area { margin-top: 8px; }
+.copy-area:not([hidden]) { display: block; border-color: var(--accent); }
