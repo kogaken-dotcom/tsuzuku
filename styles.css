@@ -677,3 +677,13 @@ dialog { margin: max(12px, env(safe-area-inset-top)) auto auto; max-height: calc
 .step-btn { width: 100%; padding: 12px 14px; font-size: 15px; }
 details.setup ol li .copy-area { margin-top: 8px; }
 .copy-area:not([hidden]) { display: block; border-color: var(--accent); }
+
+/* ---------- iPhoneの画面上部（時刻・バッテリー表示）と重ならないように ----------
+ * ホーム画面から開くと、アプリが画面の一番上まで広がるため、その高さぶんの余白を空ける */
+.topbar {
+  padding-top: calc(10px + env(safe-area-inset-top));
+  padding-left: calc(16px + env(safe-area-inset-left));
+  padding-right: calc(16px + env(safe-area-inset-right));
+}
+main { padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); }
+#fab { right: calc(18px + env(safe-area-inset-right)); }
