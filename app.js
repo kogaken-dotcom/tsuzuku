@@ -234,7 +234,7 @@ function bumpActivity(id, d, silent) {
   W().alog[k] = W().alog[k] || {};
   W().alog[k][id] = Math.max(0, (W().alog[k][id] || 0) + d);
   const met = activityMetOn(k);
-  if (met && !wasMet) { toast('📊 今日の最低ラインクリア！'); confetti(100); afterWin(first); }
+  if (met && !wasMet) { toast('📊 今日の最低ラインクリア！'); afterWin(first); }
   else if (!silent && d > 0 && m.min && W().alog[k][id] === m.min) toast(`✔ ${esc(m.name)} 最低ライン到達`);
   if (silent) return;
   save(); render();
@@ -464,26 +464,8 @@ function addContract(who, date, fromMeeting) {
   const g = W().goal;
   if (g.contractTarget) celebrate('🤝', `契約 ${contractCount()} / ${g.contractTarget}`, 'フォローの予定（翌日・1週間後・1か月後）を「やること」に入れました。<br>ゴールは「この人から紹介をもらうこと」。');
   else toast('🤝 契約を記録。フォローの予定を入れました');
-  confetti(120);
+ 
   if (!fromMeeting) { save(); render(); }
-}
-
-/* ----- ABCセットアップ ----- */
-const ABC_STEPS = [
-  'C（お客様）を知る：現状・悩み・聞きたいこと',
-  'A（紹介する専門家）を伝える：人柄・実績・専門性',
-  '面談を整える：目的・ゴール・安心感',
-  '組む前のチェックリストを確認した',
-];
-function abcCard() {
-  const a = W().abc;
-  const n = a.checked.length;
-  return `<section class="card">
-    <h2>🔺 ABCセットアップ <span class="sub">${n}/${ABC_STEPS.length}</span></h2>
-    <div class="small muted" style="margin-bottom:8px">Bとしての自分の役割。面談を組む前に上から確認する</div>
-    ${ABC_STEPS.map((s, i) => `<button class="cond ${a.checked.includes(i) ? 'on' : ''}" data-act="abc" data-i="${i}"><span class="sc">${a.checked.includes(i) ? '✔' : i + 1}</span><span>${s}</span></button>`).join('')}
-    ${n ? '<button class="linkbtn" data-act="abcreset">リセットして次のABCへ</button>' : ''}
-  </section>`;
 }
 
 /* ----- 週1ふりかえり ----- */
@@ -598,32 +580,6 @@ function notionCard() {
   </section>`;
 }
 
-/* ----- 仮説と検証（仮説を持たない実行はただの浪費） ----- */
-function hypoCard() {
-  const hs = W().hypotheses;
-  const testing = hs.filter((h) => h.status === 'testing');
-  const done = hs.filter((h) => h.status !== 'testing').slice().reverse();
-  const hit = done.filter((h) => h.status === 'hit').length;
-  return `<section class="card">
-    <h2>🧪 仮説と検証 <span class="sub">${done.length ? `検証済み ${done.length}件（当たり ${hit}）` : ''}</span></h2>
-    <div class="small muted" style="margin-bottom:8px">「なんとなく数をこなす」をやめる。こうしたら → こうなるはず、を決めて数字で確かめる</div>
-    ${testing.map((h) => `<div class="hypo">
-      <div class="h-text">${esc(h.text)}</div>
-      <div class="small muted">📏 ${esc(h.metric || '測るもの未設定')}${h.until ? ` ・ 〜${md(h.until)}（残り${daysLeft(h.until)}日）` : ''}</div>
-      <div class="h-judge"><input id="hr_${h.id}" placeholder="結果（例：10枚中3件アポ）" autocomplete="off">
-        <button class="ghost" data-act="hypohit" data-id="${h.id}">⭕ 当たり</button><button class="ghost" data-act="hypomiss" data-id="${h.id}">❌ 外れ</button></div>
-    </div>`).join('')}
-    <form id="hypoForm" class="hypo-form">
-      <input name="text" placeholder="仮説：例）経営者の会で「保険を卒業させるFP」と名乗ると、アポ率が上がる" autocomplete="off">
-      <input name="metric" placeholder="測るもの：例）名刺交換→アポ率" autocomplete="off"><label class="rq" style="margin:0">検証の期限<input type="date" name="until"></label>
-      <button class="primary" style="width:100%">仮説を立てる</button>
-    </form>
-    ${done.length ? `<details class="small" style="margin-top:10px"><summary>検証の記録（${done.length}）</summary>
-      ${done.map((h) => `<div class="entry"><div class="d">${h.status === 'hit' ? '⭕ 当たり' : '❌ 外れ'} ・ ${md(h.doneAt || h.createdAt)}</div><p>${esc(h.text)}<br>→ ${esc(h.result || '（結果メモなし）')}</p></div>`).join('')}
-    </details>` : ''}
-  </section>`;
-}
-
 /* ----- 今日の日報（振り返りの土台。提出先を決めて毎日出す） ----- */
 const REPORT_QS = ['今日の仮説と、やってみた結果は？', '良かった点・悪かった点は？', '明日はどうする？（いつ・何を・何件）'];
 function reportNumbers(k) {
@@ -727,8 +683,8 @@ function pillarsCard() {
 
 function renderWork() {
   return [
-    keyed('report', reportCard()), keyed('goal', goalCard()), keyed('meeting', meetingCard()), keyed('hypo', hypoCard()),
-    keyed('follow', followCard()), keyed('ioif', ioifCard()), keyed('review', reviewCard()), keyed('abc', abcCard()),
+    keyed('report', reportCard()), keyed('goal', goalCard()), keyed('meeting', meetingCard()),
+    keyed('follow', followCard()), keyed('ioif', ioifCard()), keyed('review', reviewCard()),
     keyed('kpi', metricsCard()), keyed('principles', principlesCard()),
   ].join('') + '<div class="small muted" style="text-align:center;margin:4px 0 12px">見出しをタップで開く・閉じる</div>';
 }
@@ -763,7 +719,7 @@ function toggleStep(rid, sid) {
   if (!log.checked.length) { delete S.rlogs[k][rid]; if (!Object.keys(S.rlogs[k]).length) delete S.rlogs[k]; }
   if (log.done && !wasDone) {
     toast(`${esc(r.emoji)} ${esc(r.name)} 完了！`);
-    confetti(90);
+   
     const n = routineTotal(r);
     if ([1, 7, 21, 30, 66, 100].includes(n) && !S.awarded[`r:${r.id}:${n}`]) {
       S.awarded[`r:${r.id}:${n}`] = true;
@@ -854,7 +810,7 @@ function toggleBlock(id) {
   const onTime = at <= toMin(b.time) + b.minutes + 15; // 終了予定+15分以内なら「時間どおり」
   S.blogs[k][id] = { at: fmtMin(at), onTime };
   toast(onTime ? `⏰ ${esc(b.emoji)} ${esc(b.title)}、時間どおり！` : `${esc(b.emoji)} ${esc(b.title)} 完了。遅れても、やったことが大事`);
-  confetti(onTime ? 60 : 35);
+ 
   const n = blockTotal(b);
   if ([1, 7, 21, 30, 66, 100].includes(n) && !S.awarded[`b:${b.id}:${n}`]) {
     S.awarded[`b:${b.id}:${n}`] = true;
@@ -914,6 +870,43 @@ function timelineCard() {
     <button class="addbtn" data-act="addblock">＋ 時間を決めて追加</button>
     ${items.length ? '<div class="small muted" style="text-align:center;margin-top:6px">時刻を決めたルーティーン・習慣もここに並びます ・ 名前をタップで編集</div>' : ''}
   </section>`;
+}
+// 1日の日程を24時間の円で表示（上が0時、右が6時、下が12時、左が18時）
+function scheduleClock(items) {
+  const size = 240, c = size / 2, r = 86, w = 24;
+  const now = nowMin();
+  const ang = (m) => (m / 1440) * 2 * Math.PI - Math.PI / 2;
+  const pt = (m, rad) => [c + rad * Math.cos(ang(m)), c + rad * Math.sin(ang(m))];
+  const arcs = items.map((i) => {
+    const s = toMin(i.time), e = Math.min(1440, s + Math.max(i.minutes, 12));
+    const [x1, y1] = pt(s + 2, r), [x2, y2] = pt(e - 2, r); // 2分ずつ空けて、隣の予定と区切る
+    const large = e - s > 720 ? 1 : 0;
+    return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}"
+      stroke="${i.color}" stroke-width="${w}" fill="none" class="arc ${i.done ? 'done' : ''}"><title>${i.time} ${esc(i.title)}${i.done ? '（完了）' : ''}</title></path>`;
+  }).join('');
+  let ticks = '';
+  for (let h = 0; h < 24; h++) {
+    const major = h % 6 === 0;
+    const [ax, ay] = pt(h * 60, r + w / 2 + 3), [bx, by] = pt(h * 60, r + w / 2 + (major ? 9 : 6));
+    ticks += `<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" class="tick ${major ? 'major' : ''}"/>`;
+  }
+  const labels = [0, 6, 12, 18].map((h) => { const [x, y] = pt(h * 60, r - w / 2 - 12); return `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" class="hl">${h}</text>`; }).join('');
+  const [hx, hy] = pt(now, r + w / 2 + 2), [ix, iy] = pt(now, r - w / 2 - 4); // 針は帯の部分だけ（中央の文字に重ねない）
+  const next = items.find((i) => !i.done && toMin(i.time) + i.minutes > now);
+  const doneN = items.filter((i) => i.done).length;
+  return `<div class="clock">
+    <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="今日の日程（24時間）">
+      <circle cx="${c}" cy="${c}" r="${r}" class="ring"/>
+      ${ticks}${labels}${arcs}
+      <line x1="${ix.toFixed(1)}" y1="${iy.toFixed(1)}" x2="${hx.toFixed(1)}" y2="${hy.toFixed(1)}" class="hand"/>
+      <circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="4" class="hub"/>
+    </svg>
+    <div class="clock-center">
+      <b>${fmtMin(now)}</b>
+      <span>${next ? `次 ${next.time}<br>${esc(next.title)}` : doneN === items.length ? '全部完了' : ''}</span>
+    </div>
+    <div class="clock-note">${doneN} / ${items.length} 完了 ・ 色の濃い弧＝完了</div>
+  </div>`;
 }
 function openBlock(b) {
   const src = b || { emoji: '⏰', title: '', time: '07:00', minutes: 30, days: [0, 1, 2, 3, 4, 5, 6] };
@@ -1159,7 +1152,7 @@ function checkHabitMilestone(h) {
       S.awarded[key] = true;
       celebrate(icon, `${esc(h.emoji)} ${esc(h.name)}：${title}`,
         `${text}${h.identity ? `<br><br>🎯「${esc(h.identity)}」に一歩近づいた（${n}回目）。` : ''}`);
-      confetti(120);
+     
       break;
     }
   }
@@ -1174,7 +1167,7 @@ function afterWin(first) {
   if (p.sched > 0 && p.done === p.sched && !S.awarded[`perfect:${k}`]) {
     S.awarded[`perfect:${k}`] = true;
     celebrate('⭐', 'PERFECT DAY', '今日の習慣をすべてクリア。<br>この1日は、完全勝利だ。');
-    confetti(180);
+   
   }
   if (st > S.bestStreak) {
     const prev = S.bestStreak;
@@ -1211,7 +1204,7 @@ function toggleHabit(id, type = 'full') {
   S.logs[k][id] = { type };
   const p = todayProgress(), rem = p.sched - p.done;
   toast(`${esc(h.emoji)} ${pick(PRAISE)}${rem === 1 ? '　残り1つでパーフェクト' : ''}`);
-  confetti(45);
+ 
   checkHabitMilestone(h);
   afterWin(first);
   if (h.reward) toast(`🎁 ごほうび：${esc(h.reward)}`);
@@ -1235,7 +1228,7 @@ function toggleTodo(id) {
   const first = winsOn(todayKey()) === 0;
   t.done = true; t.doneAt = todayKey();
   toast(t.frog ? '★ 最重要タスク撃破！' : `✔ ${pick(PRAISE)}`);
-  confetti(t.frog ? 80 : 30);
+ 
   afterWin(first);
   save(); render(); pulse();
 }
@@ -1499,6 +1492,7 @@ function todayList() {
   const doneN = timed.filter((i) => i.done).length + freeR.filter((r) => routineDone(r, k)).length + freeH.filter((h) => logOf(h, k)).length + doneT.length;
   let html = '';
   if (timed.length) {
+    html += scheduleClock(timed);
     html += '<div class="sec-l">⏰ 時間が決まっていること</div>';
     let line = false;
     const nowLine = `<div class="tl-line"><span>いま ${fmtMin(now)}</span></div>`;
@@ -1857,7 +1851,6 @@ const PSY = [
   ['⭕ 今日の進捗バー（ツァイガルニク効果）', '人は未完了のものを完了させたくなります。「残り1つでパーフェクト」で最後のひと押しを。'],
   ['🛡️ シールド（What-the-hell 効果の防止）', '1回途切れると「もういいや」とやめてしまいがち。7日連続ごとのシールドが休んだ日を守ります。'],
   ['⏰ タイムテーブル（実行意図・タイムブロッキング）', '「毎日◯時に◯◯をする」と時間と行動をセットで決めると、実行率が大きく上がります（ゴルヴィツァー）。予定を先に確保しておけば「空いたらやる」で流れることもなくなります。'],
-  ['🧪 仮説と検証', '仮説を持たない実行は、ただの浪費。「こうしたら → こうなるはず」を決め、数字で結果を確かめると、うまくいってもいかなくても次の改善につながります。'],
   ['🎤 IOIF（少しインプット → すぐアウトプット）', '完璧にインプットしてから動くのではなく、2割わかったらアウトプットし、その結果からまた学ぶ。失敗を前提にした試行錯誤が、いちばん早く成果につながります。'],
   ['📝 日報と提出（コミットメント）', '数字と振り返りを毎日書き、決めた相手に提出する。誰かに約束すると、自分ひとりより続きやすくなります。'],
   ['🗺️ フィールド別の数字管理', 'どこで出会った人が成約しやすいかを数字で見ると、限られた時間をどこに使うべきかがわかります。'],
@@ -2020,7 +2013,7 @@ document.addEventListener('click', (e) => {
       const c = W().goal.conditions.find((x) => x.id === id);
       if (c) {
         c.done = !c.done;
-        if (c.done) { toast(`✔ 条件クリア：${esc(c.text)}`); confetti(80); if (W().goal.conditions.every((x) => x.done)) celebrate('🏆', '達成条件をすべてクリア', 'ここまで積み上げてきた自分を誇っていい。'); }
+        if (c.done) { toast(`✔ 条件クリア：${esc(c.text)}`); if (W().goal.conditions.every((x) => x.done)) celebrate('🏆', '達成条件をすべてクリア', 'ここまで積み上げてきた自分を誇っていい。'); }
         save(); render();
       }
       break;
@@ -2034,31 +2027,11 @@ document.addEventListener('click', (e) => {
         save(); render();
       }
       break;
-    case 'abc': {
-      const i = Number(b.dataset.i), a = W().abc;
-      a.checked = a.checked.includes(i) ? a.checked.filter((x) => x !== i) : [...a.checked, i];
-      if (a.checked.length === ABC_STEPS.length) toast('🔺 セットアップ完了。いい面談に');
-      save(); render();
-      break;
-    }
-    case 'abcreset': W().abc.checked = []; save(); render(); break;
     case 'addmetric': W().metrics.push({ id: uid(), name: '新しい項目', min: 1 }); save(); render(); break;
     case 'delmetric':
       if (confirm('この項目を削除しますか？（これまでの記録も数えられなくなります）')) { W().metrics = W().metrics.filter((m) => m.id !== id); save(); render(); }
       break;
     case 'copyday': copyDay(); break;
-    case 'hypohit': case 'hypomiss': {
-      const h = W().hypotheses.find((x) => x.id === id);
-      if (h) {
-        const inp = $(`#hr_${id}`);
-        h.result = inp ? inp.value.trim() : '';
-        h.status = act === 'hypohit' ? 'hit' : 'miss';
-        h.doneAt = todayKey();
-        toast(act === 'hypohit' ? '⭕ 仮説が当たった。続けて精度を上げよう' : '❌ 外れも収穫。次の仮説につなげよう');
-        save(); render();
-      }
-      break;
-    }
     case 'rrestore': { const r = S.routines.find((x) => x.id === id); if (r) { r.archived = false; save(); render(); toast(`${esc(r.emoji)} 再開した`); } break; }
     case 'ropen': if (openRoutines.has(id)) openRoutines.delete(id); else openRoutines.add(id); render(); break;
     case 'todo': toggleTodo(id); break;
@@ -2066,7 +2039,7 @@ document.addEventListener('click', (e) => {
     case 'deltodo': deleteTodo(id); break;
     case 'gotolog': tab = 'log'; render(); window.scrollTo({ top: 0 }); break;
     case 'ticketinfo':
-      celebrate('🛡️', `シールド：${S.tickets}枚`, '🔥を7日連続するごとに1枚獲得（最大3枚）。<br>サボってしまった日に自動で発動し、連続記録を守る。');
+      toast(`🛡️ シールド ${S.tickets}枚：7日連続ごとに1枚（最大3枚）。休んだ日に自動で連続記録を守ります`);
       break;
     case 'settings': $('#settingsBody').innerHTML = renderSettings(); $('#settingsDialog').showModal(); break;
     case 'closesettings': $('#settingsDialog').close(); break;
@@ -2136,13 +2109,6 @@ document.addEventListener('submit', (e) => {
       m.min = Math.max(0, Number(e.target.elements.namedItem(`v_${m.id}`).value) || 0);
     });
     save(); render(); toast('📊 最低ラインを保存しました。毎日このラインだけは守る');
-  } else if (id === 'hypoForm') {
-    e.preventDefault();
-    const f = e.target.elements, text = f.namedItem('text').value.trim();
-    if (!text) { toast('「こうしたら → こうなるはず」を書こう'); return; }
-    W().hypotheses.push({ id: uid(), text, metric: f.namedItem('metric').value.trim(), until: f.namedItem('until').value, status: 'testing', result: '', createdAt: todayKey() });
-    toast('🧪 仮説を立てた。数字で確かめよう');
-    save(); render();
   } else if (id === 'reportForm') {
     e.preventDefault();
     const f = e.target.elements, k = todayKey();
@@ -2156,7 +2122,6 @@ document.addEventListener('submit', (e) => {
         if (r === 'cancel') { save(); render(); return; }
         W().reports[k].sentAt = Date.now();
         toast(r === 'shared' ? '📤 日報を送りました' : '📋 日報をコピーしました。LINEなどに貼り付けて送ってください');
-        if (!prev.sentAt) confetti(60);
         save(); render();
       });
     } else { toast('📝 日報を保存しました'); save(); render(); }
@@ -2182,7 +2147,7 @@ document.addEventListener('submit', (e) => {
     if (!title) { toast('内容をひとこと書こう'); return; }
     W().outputs.push({ id: uid(), date: todayKey(), type: f.namedItem('type').value, title, people: Number(f.namedItem('people').value) || 0 });
     toast('🎤 アウトプットを記録。話せた分だけ自分のものになる');
-    confetti(50);
+   
     save(); render();
   } else if (id === 'principlesForm') {
     e.preventDefault();
@@ -2266,55 +2231,17 @@ function nextToast() {
   t.classList.add('show');
   setTimeout(() => { t.classList.remove('show'); setTimeout(nextToast, 250); }, 1900);
 }
-const celebQ = [];
-function celebrate(icon, title, text) { celebQ.push([icon, title, text]); setTimeout(nextCeleb, 400); }
-function nextCeleb() {
-  const c = $('#celebrate');
-  if (c.open || !celebQ.length) return;
-  const [i, t, x] = celebQ.shift();
-  $('#celebrateIcon').textContent = i;
-  $('#celebrateTitle').innerHTML = t;
-  $('#celebrateText').innerHTML = x;
-  c.showModal();
+// お祝いは画面を出さず、画面下の短いメッセージで伝える
+function celebrate(icon, title) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = title;
+  toast(`${icon} ${tmp.textContent}`);
 }
-$('#celebrate').addEventListener('close', () => setTimeout(nextCeleb, 250));
 function pulse() {
   requestAnimationFrame(() => {
     const p = document.querySelector('.top');
     if (p) { p.classList.remove('pop'); void p.offsetWidth; p.classList.add('pop'); }
   });
-}
-
-const cv = $('#confetti');
-const cx = cv.getContext('2d');
-let parts = [], animating = false;
-const COLORS = ['#ff7a1a', '#f5c542', '#3987e5', '#199e70', '#ffffff', '#e8336b'];
-function confetti(n = 40) {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const dpr = window.devicePixelRatio || 1;
-  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
-  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2, v = Math.random() * 11 + 3;
-    parts.push({
-      x: innerWidth / 2, y: innerHeight * 0.35, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 3,
-      s: Math.random() * 3 + 2, c: pick(COLORS), life: 50 + Math.random() * 40,
-    });
-  }
-  if (!animating) { animating = true; requestAnimationFrame(tick); }
-}
-function tick() {
-  cx.clearRect(0, 0, innerWidth, innerHeight);
-  parts = parts.filter((p) => p.life > 0);
-  for (const p of parts) {
-    p.vy += 0.22; p.vx *= 0.97; p.vy *= 0.97; p.x += p.vx; p.y += p.vy; p.life--;
-    cx.globalAlpha = Math.min(1, p.life / 25);
-    cx.strokeStyle = p.c; cx.lineWidth = p.s; cx.lineCap = 'round';
-    cx.beginPath(); cx.moveTo(p.x, p.y); cx.lineTo(p.x - p.vx * 2, p.y - p.vy * 2); cx.stroke();
-  }
-  cx.globalAlpha = 1;
-  if (parts.length) requestAnimationFrame(tick);
-  else { animating = false; cx.clearRect(0, 0, innerWidth, innerHeight); }
 }
 
 /* ---------- PWA & 通知 ---------- */
