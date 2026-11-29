@@ -39,6 +39,8 @@ function defaultState() {
     todos: [],      // { id, text, frog, done, doneAt, createdAt }
     journal: {},    // { 'YYYY-MM-DD': { mood, text } }
     work: defaultWork(), // 仕事（最低ライン・目標・面談・フォロー・ふりかえり・私の基準）
+    blocks: [],     // タイムテーブル { id, color, emoji, title, time, minutes, days, createdAt, archived }
+    blogs: {},      // { 'YYYY-MM-DD': { blockId: { at:'HH:MM', onTime } } }
     routines: [],   // { id, color, emoji, name, time, steps:[{id,text}], days, createdAt, archived }
     rlogs: {},      // { 'YYYY-MM-DD': { routineId: { checked:[stepId], done } } }
     awarded: {},
@@ -99,12 +101,13 @@ const totalOf = (h) => Object.values(S.logs).filter((l) => l[h.id]).length;
 const routinesDoneOn = (k) => (S.rlogs[k] ? Object.values(S.rlogs[k]).filter((x) => x.done).length : 0);
 function winsOn(k) {
   const habits = S.logs[k] ? Object.keys(S.logs[k]).length : 0;
-  return habits + routinesDoneOn(k) + (activityMetOn(k) ? 1 : 0) + S.todos.filter((t) => t.done && t.doneAt === k).length;
+  return habits + routinesDoneOn(k) + blocksDoneOn(k) + (activityMetOn(k) ? 1 : 0) + S.todos.filter((t) => t.done && t.doneAt === k).length;
 }
 function totalWins() {
   let n = 0;
   for (const k in S.logs) n += Object.keys(S.logs[k]).length;
   for (const k in S.rlogs) n += routinesDoneOn(k);
+  for (const k in S.blogs) n += blocksDoneOn(k);
   for (const k in S.work.alog) if (activityMetOn(k)) n++;
   return n + S.todos.filter((t) => t.done).length;
 }
@@ -561,6 +564,8 @@ function dayMarkdown() {
   if (ms.length) L.push(`- 活動量：${ms.map((m) => `${m.name} ${actOn(k, m)}${m.min ? `/${m.min}` : ''}`).join('・')}（最低ライン：${activityMetOn(k) ? 'クリア' : '未達'}）`);
   const hs = activeHabits().filter((h) => isSched(h, d));
   if (hs.length) L.push(`- 習慣：${hs.map((h) => `${h.name}${logOf(h, k) ? '✔' : '－'}`).join('・')}`);
+  const bs = activeBlocks().filter((x) => isSched(x, d));
+  if (bs.length) L.push(`- タイムテーブル：${bs.map((x) => { const l = blogOf(x, k); return `${x.time} ${x.title}${l ? (l.onTime ? '✔' : '✔（遅れ）') : '－'}`; }).join('・')}`);
   const rs = activeRoutines().filter((r) => isSched(r, d));
   if (rs.length) L.push(`- ルーティーン：${rs.map((r) => `${r.name}${routineDone(r, k) ? '✔' : '－'}`).join('・')}`);
   W().meetings.filter((m) => m.date === k).forEach((m) => L.push(`- 面談：${m.who || '（名前なし）'}（${m.checks.customer ? '守れた' : '要ふりかえり'}・チェック${m.score}%）${m.note ? ` メモ：${m.note}` : ''}`));
@@ -815,6 +820,151 @@ function routineBlock(r) {
 }
 const openRoutines = new Set();
 
+/* ---------- タイムテーブル（この時間は、必ずこれをやる） ---------- */
+const BLOCK_TEMPLATES = [
+  ['🌅', '朝の準備', '06:30', 30], ['📖', '勉強', '07:00', 30], ['📱', '連絡まとめ', '12:30', 20],
+  ['💪', '筋トレ', '19:00', 45], ['🧠', '振り返り・日報', '21:00', 20], ['📚', '読書', '22:30', 20], ['😴', '寝る準備', '23:00', 15],
+];
+const activeBlocks = () => S.blocks.filter((b) => !b.archived);
+const blogOf = (b, k) => (S.blogs[k] && S.blogs[k][b.id]) || null;
+const blocksDoneOn = (k) => (S.blogs[k] ? Object.keys(S.blogs[k]).length : 0);
+const blockTotal = (b) => Object.values(S.blogs).filter((l) => l[b.id]).length;
+const toMin = (hm) => { const [h, m] = String(hm || '0:0').split(':').map(Number); return h * 60 + m; };
+const fmtMin = (n) => `${pad(Math.floor(n / 60) % 24)}:${pad(n % 60)}`;
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const untilText = (m) => (m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}` : `${m}分`);
+
+function toggleBlock(id) {
+  const b = S.blocks.find((x) => x.id === id);
+  if (!b) return;
+  const k = todayKey();
+  S.blogs[k] = S.blogs[k] || {};
+  if (S.blogs[k][id]) {
+    delete S.blogs[k][id];
+    if (!Object.keys(S.blogs[k]).length) delete S.blogs[k];
+    toast('取り消した'); save(); render();
+    return;
+  }
+  const first = winsOn(k) === 0;
+  const at = nowMin();
+  const onTime = at <= toMin(b.time) + b.minutes + 15; // 終了予定+15分以内なら「時間どおり」
+  S.blogs[k][id] = { at: fmtMin(at), onTime };
+  toast(onTime ? `⏰ ${esc(b.emoji)} ${esc(b.title)}、時間どおり！` : `${esc(b.emoji)} ${esc(b.title)} 完了。遅れても、やったことが大事`);
+  confetti(onTime ? 60 : 35);
+  const n = blockTotal(b);
+  if ([1, 7, 21, 30, 66, 100].includes(n) && !S.awarded[`b:${b.id}:${n}`]) {
+    S.awarded[`b:${b.id}:${n}`] = true;
+    celebrate('⏰', `${esc(b.emoji)} ${esc(b.title)}：${n}回`, n === 1 ? '決めた時間に、決めたことをやった。これが習慣の始まり。' : '「この時間はこれ」が体に入ってきている。');
+  }
+  afterWin(first);
+  save(); render();
+}
+
+// 時刻つきのもの（タイムテーブル・ルーティーン・習慣）を1本の時間軸に並べる
+function timelineItems(d) {
+  const k = dkey(d), items = [];
+  activeBlocks().filter((b) => isSched(b, d)).forEach((b) => {
+    const l = blogOf(b, k);
+    items.push({ kind: 'block', id: b.id, time: b.time, minutes: b.minutes, emoji: b.emoji, title: b.title, done: !!l, color: colorOf(b),
+      sub: l ? `✔ ${l.at}に完了${l.onTime ? '（時間どおり）' : ''}` : `${b.minutes}分` });
+  });
+  activeRoutines().filter((r) => r.time && isSched(r, d)).forEach((r) => {
+    const log = rlogOf(r, k), n = log ? r.steps.filter((s) => log.checked.includes(s.id)).length : 0;
+    items.push({ kind: 'routine', id: r.id, time: r.time, minutes: Math.max(10, r.steps.length * 5), emoji: r.emoji, title: r.name, done: routineDone(r, k), color: colorOf(r), sub: `ルーティーン ${n}/${r.steps.length}` });
+  });
+  activeHabits().filter((h) => h.remindAt && isSched(h, d)).forEach((h) => {
+    items.push({ kind: 'habit', id: h.id, time: h.remindAt, minutes: 15, emoji: h.emoji, title: h.name, done: !!logOf(h, k), color: colorOf(h), sub: h.tiny ? `習慣・最低ライン：${h.tiny}` : '習慣' });
+  });
+  return items.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+}
+function timelineCard() {
+  const items = timelineItems(new Date()), now = nowMin();
+  const done = items.filter((i) => i.done).length;
+  const cur = items.find((i) => !i.done && toMin(i.time) <= now && now < toMin(i.time) + i.minutes);
+  const next = items.find((i) => !i.done && toMin(i.time) > now);
+  let head = '';
+  if (cur) head = `<div class="tl-head now">▶ いまは <b>${esc(cur.emoji)} ${esc(cur.title)}</b> の時間</div>`;
+  else if (next) head = `<div class="tl-head">次は <b>${next.time} ${esc(next.emoji)} ${esc(next.title)}</b>（あと${untilText(toMin(next.time) - now)}）</div>`;
+  else if (items.length && done === items.length) head = '<div class="tl-head win">⭐ 今日のタイムテーブルを全部こなした！</div>';
+  let rows = '', lineDrawn = false;
+  const nowLine = `<div class="tl-line"><span>いま ${fmtMin(now)}</span></div>`;
+  items.forEach((i) => {
+    const t = toMin(i.time);
+    if (!lineDrawn && t > now) { rows += nowLine; lineDrawn = true; }
+    const state = i.done ? 'done' : (t <= now && now < t + i.minutes) ? 'now' : (t + i.minutes <= now ? 'late' : 'future');
+    const act = i.kind === 'block' ? `data-act="block" data-id="${i.id}"` : i.kind === 'habit' ? `data-act="habit" data-id="${i.id}"` : 'data-act="toroutine"';
+    rows += `<div class="tl-item ${state}" style="--hc:${i.color}">
+      <div class="tl-time">${i.time}</div>
+      <button class="tl-check" ${act} aria-label="${esc(i.title)}">${i.done ? '✔' : esc(i.emoji)}</button>
+      <div class="tl-body" ${i.kind === 'block' ? `data-act="editblock" data-id="${i.id}"` : ''}>
+        <div class="tl-title">${esc(i.title)}${state === 'now' ? '<em>いま</em>' : ''}</div>
+        <div class="tl-sub">${state === 'late' ? '⚠️ 時間が過ぎた。今からでもやろう' : esc(i.sub)}</div>
+      </div>
+    </div>`;
+  });
+  if (!lineDrawn && items.length) rows += nowLine;
+  return `<section class="card tl">
+    <h2>⏰ 今日のタイムテーブル <span class="sub">${items.length ? `${done} / ${items.length} 完了` : ''}</span></h2>
+    ${head}
+    ${items.length ? `<div class="tl-list">${rows}</div>` : '<div class="empty small">「この時間は、必ずこれをやる」を決めると、迷わず動けるようになります</div>'}
+    <button class="addbtn" data-act="addblock">＋ 時間を決めて追加</button>
+    ${items.length ? '<div class="small muted" style="text-align:center;margin-top:6px">時刻を決めたルーティーン・習慣もここに並びます ・ 名前をタップで編集</div>' : ''}
+  </section>`;
+}
+function openBlock(b) {
+  const src = b || { emoji: '⏰', title: '', time: '07:00', minutes: 30, days: [0, 1, 2, 3, 4, 5, 6] };
+  openForm(`<form method="dialog" id="blockForm">
+    <h2>${b ? '時間の約束を編集' : '⏰ この時間は、必ずこれをやる'}</h2>
+    ${b ? '' : `<div class="tplrow">${BLOCK_TEMPLATES.map((t, i) => `<button type="button" data-act="btpl" data-i="${i}">${t[0]} ${t[1]} ${t[2]}</button>`).join('')}</div>`}
+    <input type="hidden" name="bid" value="${b ? b.id : ''}">
+    <div class="row"><label class="emoji-field">絵文字<input name="emoji" maxlength="4" value="${esc(src.emoji)}"></label>
+      <label class="grow">やること<input name="title" value="${esc(src.title)}" placeholder="例：英語の勉強" autocomplete="off"></label></div>
+    <label>開始時刻<input type="time" name="time" value="${src.time}"></label>
+    <label>時間<select name="minutes">${[5, 10, 15, 20, 30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${m === src.minutes ? 'selected' : ''}>${m}分</option>`).join('')}</select></label>
+    <fieldset class="days"><legend>やる曜日</legend><div class="daypick">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label><input type="checkbox" name="bday" value="${d}" ${src.days.includes(d) ? 'checked' : ''}><span>${WD[d]}</span></label>`).join('')}</div></fieldset>
+    <div class="small muted" style="margin-bottom:12px">「空いたらやる」ではなく、時間を先に確保する。⚙️で通知をオンにすると、この時刻にまだならお知らせします</div>
+    <div class="dialog-actions">${b ? `<button type="button" class="ghost danger" data-act="delblock" data-id="${b.id}">やめる</button>` : ''}<span class="spacer"></span>
+      <button type="button" class="ghost" data-act="closeform">キャンセル</button><button class="primary">保存</button></div>
+  </form>`);
+}
+function saveBlock(f) {
+  const v = (n) => f.elements.namedItem(n).value.trim();
+  const days = [...f.querySelectorAll('input[name=bday]:checked')].map((c) => Number(c.value));
+  if (!v('title')) { toast('やることを書いてください'); return false; }
+  if (!v('time')) { toast('開始時刻を決めてください'); return false; }
+  if (!days.length) { toast('曜日を1つ以上選んでください'); return false; }
+  const data = { emoji: v('emoji') || '⏰', title: v('title'), time: v('time'), minutes: Number(v('minutes')) || 30, days };
+  const b = S.blocks.find((x) => x.id === v('bid'));
+  if (b) Object.assign(b, data);
+  else {
+    S.blocks.push({ id: uid(), color: S.nextColor++, createdAt: todayKey(), archived: false, ...data });
+    toast(`⏰ 毎日 ${data.time} は「${esc(data.title)}」。時間が来たらやるだけ`);
+  }
+  save(); render();
+  return true;
+}
+function blockStatsCard() {
+  const bs = activeBlocks();
+  if (!bs.length) return '';
+  return `<section class="card">
+    <h2>⏰ タイムテーブルの記録 <span class="sub">直近30日</span></h2>
+    ${bs.map((b) => {
+      let sched = 0, done = 0, onTime = 0;
+      for (let i = 1; i <= 30; i++) {
+        const d = addDays(new Date(), -i), dk = dkey(d);
+        if (dk < b.createdAt) break;
+        if (isSched(b, d)) { sched++; const l = blogOf(b, dk); if (l) { done++; if (l.onTime) onTime++; } }
+      }
+      const rate = sched ? Math.round((done / sched) * 100) : null;
+      return `<div class="hstat" style="--hc:${colorOf(b)}">
+        <div class="top"><span><i class="sw"></i>${esc(b.time)} ${esc(b.emoji)} ${esc(b.title)}</span><span class="rate">${rate !== null ? `${rate}%` : '—'}</span></div>
+        <div class="hbar"><i style="width:${rate ?? 0}%"></i></div>
+        <div class="small muted" style="margin-top:6px">実行 ${done}/${sched}日 ・ そのうち時間どおり ${onTime}日 ・ 通算${blockTotal(b)}回</div>
+      </div>`;
+    }).join('')}
+  </section>`;
+}
+
 function routinesCard() {
   const d = new Date();
   const rs = activeRoutines().filter((r) => isSched(r, d));
@@ -966,6 +1116,8 @@ const ACHIEVEMENTS = [
   ['d50', '⚔️', 'タスクスレイヤー', 'やること50件', 2, (c) => c.todos >= 50],
   ['d200', '🐉', 'タスクキング', 'やること200件', 3, (c) => c.todos >= 200],
   ['sh1', '🛡️', '不屈', 'シールドで記録を守った', 1, (c) => c.shields >= 1],
+  ['tt1', '⏰', '時間の約束', 'タイムテーブルを初完了', 1, (c) => c.blocks >= 1],
+  ['tt30', '🕰️', '時間の支配者', 'タイムテーブル30回完了', 2, (c) => c.blocks >= 30],
   ['r1', '🔁', 'ルーティーン', 'ルーティーンを初完了', 1, (c) => c.routines >= 1],
   ['r30', '⚙️', '仕組み化', 'ルーティーン30回完了', 2, (c) => c.routines >= 30],
   ['r100', '🏯', '鉄のルーティーン', 'ルーティーン100回完了', 3, (c) => c.routines >= 100],
@@ -975,6 +1127,7 @@ function checkAchievements(silent) {
     total: totalWins(), best: Math.max(S.bestStreak, dayStreak()), perfect: perfectDays(),
     todos: S.todos.filter((t) => t.done).length, shields: Object.keys(S.frozen).length,
     routines: Object.keys(S.rlogs).reduce((a, k) => a + routinesDoneOn(k), 0),
+    blocks: Object.keys(S.blogs).reduce((a, k) => a + blocksDoneOn(k), 0),
   };
   for (const [id, icon, name, desc, , test] of ACHIEVEMENTS) {
     if (!S.awarded[`a:${id}`] && test(c)) {
@@ -1271,6 +1424,7 @@ function renderToday() {
   ${banners()}
   ${compassCard()}
   ${heroCard()}
+  ${timelineCard()}
   ${activityCard()}
   ${routinesCard()}
 
@@ -1493,6 +1647,7 @@ function renderLog() {
   ${weeklyChart()}
   ${calendarCard()}
   ${habitsCard()}
+  ${blockStatsCard()}
   ${routineStatsCard()}
 
   <section class="card">
@@ -1558,6 +1713,7 @@ const PSY = [
   ['🏆 自己ベストまであと◯日（目標勾配効果）', 'ゴールが近づくほど人は加速します。自己ベストまでの距離を常に表示しています。'],
   ['⭕ 今日の進捗バー（ツァイガルニク効果）', '人は未完了のものを完了させたくなります。「残り1つでパーフェクト」で最後のひと押しを。'],
   ['🛡️ シールド（What-the-hell 効果の防止）', '1回途切れると「もういいや」とやめてしまいがち。7日連続ごとのシールドが休んだ日を守ります。'],
+  ['⏰ タイムテーブル（実行意図・タイムブロッキング）', '「毎日◯時に◯◯をする」と時間と行動をセットで決めると、実行率が大きく上がります（ゴルヴィツァー）。予定を先に確保しておけば「空いたらやる」で流れることもなくなります。'],
   ['🧪 仮説と検証', '仮説を持たない実行は、ただの浪費。「こうしたら → こうなるはず」を決め、数字で結果を確かめると、うまくいってもいかなくても次の改善につながります。'],
   ['🎤 IOIF（少しインプット → すぐアウトプット）', '完璧にインプットしてから動くのではなく、2割わかったらアウトプットし、その結果からまた学ぶ。失敗を前提にした試行錯誤が、いちばん早く成果につながります。'],
   ['📝 日報と提出（コミットメント）', '数字と振り返りを毎日書き、決めた相手に提出する。誰かに約束すると、自分ひとりより続きやすくなります。'],
@@ -1582,8 +1738,11 @@ const PSY = [
 function renderSettings() {
   const archived = S.habits.filter((h) => h.archived);
   const archivedR = S.routines.filter((r) => r.archived);
+  const archivedB = S.blocks.filter((x) => x.archived);
   return `
   <div class="sec">${notifySection()}</div>
+  ${archivedB.length ? `<div class="sec"><h3>🗄️ やめたタイムテーブル</h3>
+    ${archivedB.map((x) => `<div class="setting"><span>${esc(x.time)} ${esc(x.emoji)} ${esc(x.title)}（${blockTotal(x)}回）</span><button class="ghost" data-act="brestore" data-id="${x.id}">再開</button></div>`).join('')}</div>` : ''}
   ${archivedR.length ? `<div class="sec"><h3>🗄️ やめたルーティーン</h3>
     ${archivedR.map((r) => `<div class="setting"><span>${esc(r.emoji)} ${esc(r.name)}（${routineTotal(r)}回）</span><button class="ghost" data-act="rrestore" data-id="${r.id}">再開</button></div>`).join('')}</div>` : ''}
   <div class="sec"><h3>📲 アプリ</h3><div class="small">${installSection()}</div></div>
@@ -1680,6 +1839,22 @@ document.addEventListener('click', (e) => {
     case 'addroutine': openRoutine(null, null); break;
     case 'editroutine': { const r = S.routines.find((x) => x.id === id); if (r) openRoutine(r); break; }
     case 'rtpl': { const t = ROUTINE_TEMPLATES[Number(b.dataset.i)]; rfe('emoji').value = t.emoji; rfe('name').value = t.name; rfe('time').value = t.time; rfe('steps').value = t.steps.join('\n'); break; }
+    // タイムテーブル
+    case 'block': toggleBlock(id); break;
+    case 'addblock': openBlock(null); break;
+    case 'editblock': { const bl = S.blocks.find((x) => x.id === id); if (bl) openBlock(bl); break; }
+    case 'btpl': {
+      const t = BLOCK_TEMPLATES[Number(b.dataset.i)], f = $('#blockForm');
+      if (f) { f.elements.namedItem('emoji').value = t[0]; f.elements.namedItem('title').value = t[1]; f.elements.namedItem('time').value = t[2]; f.elements.namedItem('minutes').value = String(t[3]); }
+      break;
+    }
+    case 'delblock': {
+      const bl = S.blocks.find((x) => x.id === id);
+      if (bl && confirm(`「${bl.title}」をやめますか？\n（これまでの記録は残ります。⚙️からいつでも再開できます）`)) { bl.archived = true; save(); $('#formDialog').close(); render(); }
+      break;
+    }
+    case 'brestore': { const bl = S.blocks.find((x) => x.id === id); if (bl) { bl.archived = false; save(); render(); toast(`${esc(bl.emoji)} 再開した`); } break; }
+    case 'toroutine': { const el = document.querySelector('.routine'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); break; }
     // 仕事
     case 'gotowork': tab = 'work'; render(); window.scrollTo({ top: 0 }); break;
     case 'compassnext': compassOffset++; render(); break;
@@ -1770,9 +1945,10 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('submit', (e) => {
-  const id = e.target.id;
+  const id = e.target.getAttribute('id'); // name="id" の入力欄に上書きされないよう属性から読む
   if (id === 'todoForm') { e.preventDefault(); addTodo($('#todoInput').value); }
   else if (id === 'goalForm') { if (!saveGoal(e.target)) e.preventDefault(); }
+  else if (id === 'blockForm') { if (!saveBlock(e.target)) e.preventDefault(); }
   else if (id === 'meetingForm') { saveMeeting(e.target); }
   else if (id === 'contractForm') { e.preventDefault(); saveContract(e.target); }
   else if (id === 'reviewForm') {
@@ -1996,6 +2172,10 @@ function reminderConfig() {
         id: h.id, name: h.name, emoji: h.emoji, cue: h.cue, tiny: h.tiny, remindAt: h.remindAt, days: h.days,
         createdAt: h.createdAt, done: !!logOf(h, k), streak, risk: streak > 0 && noneToday,
       })),
+      ...activeBlocks().map((b) => ({
+        id: `b:${b.id}`, name: b.title, emoji: b.emoji, cue: `${b.time}〜 ${b.minutes}分`, tiny: '最初の1分だけ始める',
+        remindAt: b.time, days: b.days, createdAt: b.createdAt, done: !!blogOf(b, k), streak, risk: streak > 0 && noneToday,
+      })),
       ...activeRoutines().filter((r) => r.time).map((r) => ({
         id: `r:${r.id}`, name: r.name, emoji: r.emoji, cue: `最初のステップ：${r.steps[0] ? r.steps[0].text : ''}`, tiny: '1ステップ目だけ',
         remindAt: r.time, days: r.days, createdAt: r.createdAt, done: routineDone(r, k), streak, risk: streak > 0 && noneToday,
@@ -2081,7 +2261,7 @@ function installSection() {
 function exportICS() {
   const hs = activeHabits().filter((h) => h.remindAt);
   const rs = activeRoutines().filter((r) => r.time);
-  if (!hs.length && !rs.length && !S.settings.journalAt) { toast('習慣の「くわしく設定」で時刻を決めてください'); return; }
+  if (!hs.length && !rs.length && !activeBlocks().length && !S.settings.journalAt) { toast('習慣の「くわしく設定」で時刻を決めてください'); return; }
   const BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
   const day = todayKey().replace(/-/g, '');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
@@ -2096,6 +2276,8 @@ function exportICS() {
   ].join('\r\n');
   const events = hs.map((h) => ev(h.id, h.remindAt, h.days, `${h.emoji} ${h.name}`,
     `${h.cue ? `🕖 ${h.cue}\n` : ''}⚡ 最低ライン：${h.tiny || '2分だけ'}\n✔ 終わったら「つづく.」でクリア！`));
+  activeBlocks().forEach((x) => events.push(ev(`block-${x.id}`, x.time, x.days, `${x.emoji} ${x.title}`,
+    `毎日この時間は「${x.title}」（${x.minutes}分）\n✔ 終わったら「つづく.」でチェック！`)));
   rs.forEach((r) => events.push(ev(`routine-${r.id}`, r.time, r.days, `${r.emoji} ${r.name}`,
     `${r.steps.map((s, i) => `${i + 1}. ${s.text}`).join('\n')}\n✔ 終わったら「つづく.」でチェック！`)));
   if (S.settings.journalAt) events.push(ev('journal', S.settings.journalAt, [0, 1, 2, 3, 4, 5, 6], '📝 つづく. 今日の結果チェック', '今日の勝ちポイントを1つ記録しよう'));
@@ -2110,7 +2292,11 @@ function exportICS() {
 
 function handleParams(qs) {
   const p = new URLSearchParams(qs);
-  if (p.get('act') === 'habit' && (p.get('id') || '').startsWith('r:')) {
+  if (p.get('act') === 'habit' && (p.get('id') || '').startsWith('b:')) {
+    const bl = S.blocks.find((x) => x.id === p.get('id').slice(2));
+    tab = 'today';
+    if (bl && !blogOf(bl, todayKey())) toggleBlock(bl.id); else render(); // 通知の「クリア」→ タイムテーブルを完了
+  } else if (p.get('act') === 'habit' && (p.get('id') || '').startsWith('r:')) {
     tab = 'today'; render(); // ルーティーンの通知 → 今日の画面を開く
   } else if (p.get('act') === 'habit') {
     const id = p.get('id'), type = p.get('type') === 'tiny' ? 'tiny' : 'full';
@@ -2147,6 +2333,13 @@ render();
 if (location.search) { handleParams(location.search); history.replaceState(null, '', location.pathname); }
 S.lastOpen = todayKey();
 save();
+
+// タイムテーブルの「いま」を1分ごとに更新（入力中・ダイアログ表示中は更新しない）
+setInterval(() => {
+  const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  const dialogOpen = [...document.querySelectorAll('dialog')].some((x) => x.open);
+  if (tab === 'today' && !typing && !dialogOpen && document.visibilityState === 'visible' && activeBlocks().length + activeRoutines().filter((r) => r.time).length + activeHabits().filter((h) => h.remindAt).length) render();
+}, 60000);
 
 let lastDay = todayKey();
 setInterval(() => {
