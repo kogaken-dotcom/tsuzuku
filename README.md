@@ -59,9 +59,9 @@
 
 ## Googleカレンダー連携・iPhoneウィジェット
 
-- ⚙️ →「📅 Googleカレンダー・ウィジェット」の手順で、自分のGoogleアカウントに連携用スクリプト（Google Apps Script・）を置きます。
+- ⚙️ →「📅 Googleカレンダー・ウィジェット」の手順で、自分のGoogleアカウントに連携用スクリプト（Google Apps Script・`integrations/gcal-script.txt`）を置きます。
 - 今日の予定が「今日やること」と日程の円に灰色で表示されます（完了数には数えません）。
-- iPhoneのウィジェットは無料アプリ Scriptable を使います（）。日程の円・連続日数・今日の完了数・このあとの予定を表示します。
+- iPhoneのウィジェットは無料アプリ Scriptable を使います（`integrations/widget-scriptable.txt`）。日程の円・連続日数・今日の完了数・このあとの予定を表示します。
 - 合言葉（キー）は端末で作られ、コピーしたスクリプトにだけ入ります。リポジトリには含まれません。
 
 ## 組み込んだ心理学
