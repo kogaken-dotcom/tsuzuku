@@ -39,6 +39,7 @@ function defaultState() {
     todos: [],      // { id, text, frog, done, doneAt, createdAt }
     journal: {},    // { 'YYYY-MM-DD': { mood, text } }
     work: defaultWork(), // 仕事（最低ライン・目標・面談・フォロー・ふりかえり・私の基準）
+    gcal: { url: '', key: '', events: [], fetchedAt: 0, error: '' }, // Googleカレンダー連携
     blocks: [],     // タイムテーブル { id, color, emoji, title, time, minutes, days, createdAt, archived }
     blogs: {},      // { 'YYYY-MM-DD': { blockId: { at:'HH:MM', onTime } } }
     routines: [],   // { id, color, emoji, name, time, steps:[{id,text}], days, createdAt, archived }
@@ -56,6 +57,7 @@ function defaultState() {
 function hydrate(obj) {
   const st = Object.assign(defaultState(), obj);
   st.settings = Object.assign(defaultState().settings, obj.settings || {});
+  st.gcal = Object.assign(defaultState().gcal, obj.gcal || {});
   st.work = Object.assign(defaultWork(), obj.work || {});
   st.work.goal = Object.assign(defaultWork().goal, (obj.work || {}).goal || {});
   st.habits.forEach((h, i) => { if (h.color == null) h.color = i; });
@@ -69,6 +71,7 @@ function load() {
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { /* noop */ }
   syncReminders();
+  pushSnapshot();
 }
 
 let S = load() || defaultState();
@@ -882,7 +885,7 @@ function scheduleClock(items) {
     const [x1, y1] = pt(s + 2, r), [x2, y2] = pt(e - 2, r); // 2分ずつ空けて、隣の予定と区切る
     const large = e - s > 720 ? 1 : 0;
     return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}"
-      stroke="${i.color}" stroke-width="${w}" fill="none" class="arc ${i.done ? 'done' : ''}"><title>${i.time} ${esc(i.title)}${i.done ? '（完了）' : ''}</title></path>`;
+      stroke="${i.color}" stroke-width="${w}" fill="none" class="arc ${i.done ? 'done' : ''} ${i.kind === 'gcal' ? 'gcal' : ''}"><title>${i.time} ${esc(i.title)}${i.done ? '（完了）' : ''}</title></path>`;
   }).join('');
   let ticks = '';
   for (let h = 0; h < 24; h++) {
@@ -893,7 +896,8 @@ function scheduleClock(items) {
   const labels = [0, 6, 12, 18].map((h) => { const [x, y] = pt(h * 60, r - w / 2 - 12); return `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" class="hl">${h}</text>`; }).join('');
   const [hx, hy] = pt(now, r + w / 2 + 2), [ix, iy] = pt(now, r - w / 2 - 4); // 針は帯の部分だけ（中央の文字に重ねない）
   const next = items.find((i) => !i.done && toMin(i.time) + i.minutes > now);
-  const doneN = items.filter((i) => i.done).length;
+  const own = items.filter((i) => i.kind !== 'gcal');
+  const doneN = own.filter((i) => i.done).length;
   return `<div class="clock">
     <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="今日の日程（24時間）">
       <circle cx="${c}" cy="${c}" r="${r}" class="ring"/>
@@ -903,9 +907,9 @@ function scheduleClock(items) {
     </svg>
     <div class="clock-center">
       <b>${fmtMin(now)}</b>
-      <span>${next ? `次 ${next.time}<br>${esc(next.title)}` : doneN === items.length ? '全部完了' : ''}</span>
+      <span>${next ? `次 ${next.time}<br>${esc(next.title)}` : own.length && doneN === own.length ? '全部完了' : ''}</span>
     </div>
-    <div class="clock-note">${doneN} / ${items.length} 完了 ・ 色の濃い弧＝完了</div>
+    <div class="clock-note">${own.length ? `${doneN} / ${own.length} 完了 ・ 濃い色＝完了` : ''}${items.length > own.length ? `${own.length ? ' ・ ' : ''}灰色＝Googleカレンダー` : ''}</div>
   </div>`;
 }
 function openBlock(b) {
@@ -1491,14 +1495,26 @@ function todayList() {
   const total = timed.length + freeR.length + freeH.length + open.length + doneT.length;
   const doneN = timed.filter((i) => i.done).length + freeR.filter((r) => routineDone(r, k)).length + freeH.filter((h) => logOf(h, k)).length + doneT.length;
   let html = '';
-  if (timed.length) {
-    html += scheduleClock(timed);
+  // Googleカレンダーの予定も同じ時間軸に並べる（完了数には数えない）
+  const allTimed = [...timed, ...gcalItems(d)].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  const allDay = gcalAllDay(d);
+  if (allTimed.length || allDay.length) {
+    if (allTimed.length) html += scheduleClock(allTimed);
     html += '<div class="sec-l">⏰ 時間が決まっていること</div>';
+    if (allDay.length) html += `<div class="allday">📅 終日：${allDay.map(esc).join('、')}</div>`;
     let line = false;
     const nowLine = `<div class="tl-line"><span>いま ${fmtMin(now)}</span></div>`;
-    timed.forEach((i) => {
+    allTimed.forEach((i) => {
       const t = toMin(i.time);
       if (!line && t > now) { html += nowLine; line = true; }
+      if (i.kind === 'gcal') {
+        const cs = t <= now && now < t + i.minutes ? 'now' : t + i.minutes <= now ? 'past' : '';
+        html += `<div class="it cal ${cs}" style="--hc:${i.color}">
+          <div class="it-time">${i.time}</div><div class="it-check calmark" aria-hidden="true">📅</div>
+          <div class="it-body"><div class="it-title">${esc(i.title)}${cs === 'now' ? '<em>いま</em>' : ''}</div><div class="it-meta">${esc(i.sub)}</div></div>
+        </div>`;
+        return;
+      }
       const state = i.done ? '' : (t <= now && now < t + i.minutes) ? 'now' : (t + i.minutes <= now ? 'late' : '');
       if (i.kind === 'routine') { html += routineRow(S.routines.find((x) => x.id === i.id), i.time, state); return; }
       html += itemRow({
@@ -1877,6 +1893,7 @@ function renderSettings() {
   const archivedB = S.blocks.filter((x) => x.archived);
   return `
   <div class="sec">${notifySection()}</div>
+  <div class="sec">${gcalSection()}</div>
   ${archivedB.length ? `<div class="sec"><h3>🗄️ やめたタイムテーブル</h3>
     ${archivedB.map((x) => `<div class="setting"><span>${esc(x.time)} ${esc(x.emoji)} ${esc(x.title)}（${blockTotal(x)}回）</span><button class="ghost" data-act="brestore" data-id="${x.id}">再開</button></div>`).join('')}</div>` : ''}
   ${archivedR.length ? `<div class="sec"><h3>🗄️ やめたルーティーン</h3>
@@ -1978,6 +1995,23 @@ document.addEventListener('click', (e) => {
     case 'addroutine': openRoutine(null, null); break;
     case 'editroutine': { const r = S.routines.find((x) => x.id === id); if (r) openRoutine(r); break; }
     case 'rtpl': { const t = ROUTINE_TEMPLATES[Number(b.dataset.i)]; rfe('emoji').value = t.emoji; rfe('name').value = t.name; rfe('time').value = t.time; rfe('steps').value = t.steps.join('\n'); break; }
+    // Googleカレンダー・ウィジェット
+    case 'gcalcopy': if (!S.gcal.key) { S.gcal.key = genKey(); save(); } showCopy('gcal'); break;
+    case 'widgetcopy': showCopy('widget'); break;
+    case 'gcalsave': {
+      const url = ($('#gcalUrl') ? $('#gcalUrl').value : '').trim();
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec/.test(url)) { toast('「https://script.google.com/macros/s/…/exec」の形のURLを貼り付けてください'); break; }
+      if (!S.gcal.key) { toast('先に「連携用スクリプトをコピー」からやり直してください'); break; }
+      S.gcal.url = url.split('?')[0]; S.gcal.error = '';
+      save(); syncGcal(true);
+      break;
+    }
+    case 'gcalsync': syncGcal(true); break;
+    case 'gcaloff':
+      if (confirm('Googleカレンダーとの連携を解除しますか？\n（Googleアカウント側のスクリプトはそのまま残ります。不要なら script.google.com から削除してください）')) {
+        S.gcal = { url: '', key: '', events: [], fetchedAt: 0, error: '' }; save(); render(); toast('連携を解除しました');
+      }
+      break;
     // ＋ボタン
     case 'fab': openAdd(); break;
     case 'fab-meeting': openMeeting(); break;
@@ -2244,6 +2278,168 @@ function pulse() {
   });
 }
 
+/* ---------- Googleカレンダー連携・iPhoneウィジェット ----------
+ * あなたのGoogleアカウントに置いた連携用スクリプト（Apps Script）と通信します。
+ *  - 読み込み：今日の予定（タイトル・時刻・カレンダー名）
+ *  - 送信：今日の状況（連続日数・完了数・時刻つきの予定）→ ウィジェット（Scriptable）が表示
+ * 合言葉（キー）はこの端末で作り、スクリプトにだけ書き込みます。 */
+const APP_URL = location.origin + location.pathname;
+const genKey = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 28);
+const templates = {};
+function loadTemplates() {
+  [['gcal', 'integrations/gcal-script.txt'], ['widget', 'integrations/widget-scriptable.txt']].forEach(([k, path]) => {
+    if (templates[k]) return;
+    fetch(path).then((r) => (r.ok ? r.text() : Promise.reject())).then((t) => { templates[k] = t; }).catch(() => {});
+  });
+}
+function scriptFor(kind) {
+  const t = templates[kind];
+  if (!t) return '';
+  return t.replace(/__KEY__/g, S.gcal.key).replace(/__URL__/g, S.gcal.url).replace(/__APP__/g, APP_URL);
+}
+function copyText(text) {
+  const done = () => true;
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    return done();
+  }
+  fallbackCopy(text);
+  return done();
+}
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'absolute'; ta.style.left = '-9999px';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } catch (e) { /* noop */ }
+  ta.remove();
+}
+
+let gcalBusy = false;
+async function syncGcal(manual) {
+  const g = S.gcal;
+  if (!g.url || !g.key || gcalBusy) return;
+  gcalBusy = true;
+  const from = new Date(); from.setHours(0, 0, 0, 0);
+  const to = new Date(from.getTime() + 86400000);
+  try {
+    const res = await fetch(`${g.url}?key=${encodeURIComponent(g.key)}&action=events&from=${from.getTime()}&to=${to.getTime()}`);
+    const j = await res.json();
+    if (j.error) throw new Error(j.error === 'unauthorized' ? '合言葉が一致しません。スクリプトをコピーし直して、もう一度デプロイしてください' : String(j.error));
+    g.events = (j.events || []).slice(0, 60).map((e) => ({
+      title: String(e.title || '（タイトルなし）').slice(0, 60), start: Number(e.start), end: Number(e.end),
+      allDay: !!e.allDay, calendar: String(e.calendar || '').slice(0, 30),
+    }));
+    g.fetchedAt = Date.now(); g.error = '';
+    if (manual) toast(`📅 今日の予定を${g.events.filter((e) => !e.allDay).length}件読み込みました`);
+  } catch (e) {
+    g.error = e && e.message && !/fetch|network|JSON|token/i.test(e.message) ? e.message
+      : '予定を読み込めませんでした。URLと、デプロイ設定（アクセスできるユーザー：全員）を確認してください';
+    if (manual) toast(`⚠️ ${g.error}`);
+  }
+  gcalBusy = false;
+  save(); render();
+}
+
+// 今日の予定を、タイムテーブルと同じ形に変換（終日の予定は別扱い）
+function gcalItems(d) {
+  const g = S.gcal;
+  if (!g || !g.url || !g.events) return [];
+  const s0 = new Date(d); s0.setHours(0, 0, 0, 0);
+  const a = s0.getTime(), b = a + 86400000;
+  return g.events.filter((e) => !e.allDay && e.end > a && e.start < b).map((e) => {
+    const st = Math.max(e.start, a), en = Math.min(e.end, b);
+    return {
+      kind: 'gcal', id: '', time: fmtMin(Math.round((st - a) / 60000)), minutes: Math.max(5, Math.round((en - st) / 60000)),
+      emoji: '📅', title: e.title, done: false, color: '#8a94a6',
+      sub: `${e.calendar ? `${e.calendar} ・ ` : ''}〜${fmtMin(Math.round((en - a) / 60000))}`,
+    };
+  });
+}
+function gcalAllDay(d) {
+  const g = S.gcal;
+  if (!g || !g.url || !g.events) return [];
+  const s0 = new Date(d); s0.setHours(0, 0, 0, 0);
+  const a = s0.getTime(), b = a + 86400000;
+  return g.events.filter((e) => e.allDay && e.end > a && e.start < b).map((e) => e.title);
+}
+
+// ウィジェット用に今日の状況を送る（変更のたびに、まとめて3秒後）
+let snapTimer = null;
+function snapshot() {
+  const d = new Date(), k = todayKey();
+  const timed = timelineItems(d);
+  const freeR = activeRoutines().filter((r) => isSched(r, d) && !r.time);
+  const freeH = activeHabits().filter((h) => isSched(h, d) && !h.remindAt);
+  const open = S.todos.filter((t) => !t.done && (!t.date || t.date <= k));
+  const doneT = S.todos.filter((t) => t.done && t.doneAt === k);
+  return {
+    v: 1, date: k, at: Date.now(), streak: dayStreak(),
+    total: timed.length + freeR.length + freeH.length + open.length + doneT.length,
+    done: timed.filter((i) => i.done).length + freeR.filter((r) => routineDone(r, k)).length + freeH.filter((h) => logOf(h, k)).length + doneT.length,
+    items: timed.slice(0, 16).map((i) => ({ t: i.time, m: i.minutes, n: String(i.title).slice(0, 24), d: i.done ? 1 : 0, c: i.color })),
+    act: W().metrics.slice(0, 4).map((m) => ({ n: m.name.slice(0, 8), v: actOn(k, m), min: m.min })),
+  };
+}
+function pushSnapshot() {
+  const g = S.gcal;
+  if (!g || !g.url || !g.key) return;
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(() => {
+    try {
+      fetch(g.url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: g.key, action: 'save', data: snapshot() }) }).catch(() => {});
+    } catch (e) { /* noop */ }
+  }, 3000);
+}
+
+function gcalSection() {
+  loadTemplates();
+  const g = S.gcal;
+  const on = !!g.url;
+  const cnt = gcalItems(new Date()).length;
+  const last = g.fetchedAt ? new Date(g.fetchedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) : '—';
+  if (on) {
+    return `<h3>📅 Googleカレンダー・ウィジェット</h3>
+      <div class="small ${g.error ? 'danger' : 'muted'}">${g.error ? `⚠️ ${esc(g.error)}` : `✅ 連携中 ・ 今日の予定 ${cnt}件 ・ 最終同期 ${last}`}</div>
+      <div class="row" style="flex-wrap:wrap;margin-top:8px">
+        <button class="ghost" data-act="gcalsync">🔄 今すぐ同期</button>
+        <button class="ghost danger" data-act="gcaloff">連携を解除</button>
+      </div>
+      <details class="setup"><summary>📱 iPhoneのホーム画面にウィジェットを置く</summary>
+        <ol>
+          <li>App Storeで無料アプリ「<b>Scriptable</b>」を入れる</li>
+          <li><button class="ghost" data-act="widgetcopy">ウィジェット用スクリプトをコピー</button></li>
+          <li>Scriptableを開き、右上の「＋」→ 貼り付け → 上の名前を「つづく」に変更 →「Done」</li>
+          <li>ホーム画面を長押し → 左上の「＋」→「Scriptable」→ <b>中サイズ</b>を追加</li>
+          <li>追加したウィジェットを長押し →「ウィジェットを編集」→ Script で「つづく」を選ぶ</li>
+        </ol>
+        <div class="small muted">ウィジェットには、日程の円・連続日数・今日の完了数・このあとの予定が出ます。約15分ごとに更新され、タップするとこのアプリが開きます。</div>
+      </details>
+      <textarea id="copyArea" class="copy-area" readonly hidden></textarea>`;
+  }
+  return `<h3>📅 Googleカレンダー・ウィジェット</h3>
+    <div class="small muted" style="margin-bottom:6px">Googleカレンダーの予定を、日程の円と「今日やること」に表示します。iPhoneのウィジェットも、この連携で使えるようになります。</div>
+    <details class="setup" open><summary>連携のしかた（約5分・パソコンがおすすめ）</summary>
+      <ol>
+        <li><button class="ghost" data-act="gcalcopy">連携用スクリプトをコピー</button></li>
+        <li>ブラウザで <b>script.google.com</b> を開き、「新しいプロジェクト」→ 最初から入っている文字を全部消して貼り付け → 💾 保存</li>
+        <li>上のメニューで関数「test」を選んで「▶ 実行」→「権限を確認」→ 自分のアカウント →「詳細」→「（プロジェクト名）に移動」→「許可」</li>
+        <li>右上の「デプロイ」→「新しいデプロイ」→ 種類の⚙️で「ウェブアプリ」→ 次のユーザーとして実行「自分」・アクセスできるユーザー「全員」→「デプロイ」</li>
+        <li>表示された「ウェブアプリのURL」をコピーして、下に貼り付け →「接続」</li>
+      </ol>
+      <div class="todo-add"><input id="gcalUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"><button class="primary" data-act="gcalsave">接続</button></div>
+      <div class="small muted">予定はあなたのGoogleアカウントから、この端末に直接読み込まれます。アクセスを「全員」にしても、この端末で作った合言葉がないと中身は読めません。</div>
+    </details>
+    <textarea id="copyArea" class="copy-area" readonly hidden></textarea>`;
+}
+function showCopy(kind) {
+  const text = scriptFor(kind);
+  if (!text) { loadTemplates(); toast('準備中です。もう一度押してください'); return; }
+  copyText(text);
+  const ta = $('#copyArea');
+  if (ta) { ta.value = text; ta.hidden = false; } // 自動コピーできない端末向けに、全文も表示
+  toast(kind === 'gcal' ? '📋 連携用スクリプトをコピーしました' : '📋 ウィジェット用スクリプトをコピーしました');
+}
+
 /* ---------- PWA & 通知 ---------- */
 const DATA_CACHE = 'tsuzuku-data';
 const CFG_PATH = './__tsuzuku/reminders.json';
@@ -2430,6 +2626,13 @@ render();
 if (location.search) { handleParams(location.search); history.replaceState(null, '', location.pathname); }
 S.lastOpen = todayKey();
 save();
+
+// Googleカレンダー：起動時・画面に戻ったとき（5分以上たっていたら）・15分ごとに同期
+syncGcal(false);
+setInterval(() => { if (document.visibilityState === 'visible') syncGcal(false); }, 15 * 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - (S.gcal.fetchedAt || 0) > 5 * 60 * 1000) syncGcal(false);
+});
 
 // タイムテーブルの「いま」を1分ごとに更新（入力中・ダイアログ表示中は更新しない）
 setInterval(() => {

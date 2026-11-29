@@ -1,0 +1,57 @@
+// つづく. 連携スクリプト（Google Apps Script）
+// ・Googleカレンダーの予定を「つづく.」に読み込ませる
+// ・「つづく.」が送る今日の状況を保存し、iPhoneのウィジェットに渡す
+// このスクリプトは、あなたのGoogleアカウントの中だけで動きます。
+// 合言葉（KEY）が一致しないアクセスには、何も返しません。
+
+const KEY = '__KEY__';
+
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.key !== KEY) return out({ error: 'unauthorized' });
+  const from = new Date(Number(p.from) || startOfToday());
+  const to = new Date(Number(p.to) || from.getTime() + 86400000);
+  const res = { events: getEvents(from, to) };
+  if (p.action === 'widget') {
+    const s = PropertiesService.getScriptProperties().getProperty('snap');
+    res.snap = s ? JSON.parse(s) : null;
+  }
+  return out(res);
+}
+
+function doPost(e) {
+  let body = {};
+  try { body = JSON.parse(e.postData.contents); } catch (err) { return out({ error: 'bad request' }); }
+  if (body.key !== KEY) return out({ error: 'unauthorized' });
+  if (body.action === 'save' && body.data) {
+    const s = JSON.stringify(body.data);
+    if (s.length < 9000) PropertiesService.getScriptProperties().setProperty('snap', s);
+  }
+  return out({ ok: true });
+}
+
+function getEvents(from, to) {
+  const list = [];
+  CalendarApp.getAllCalendars().forEach(function (cal) {
+    if (cal.isHidden()) return;
+    cal.getEvents(from, to).forEach(function (ev) {
+      list.push({
+        title: ev.getTitle(),
+        start: ev.getStartTime().getTime(),
+        end: ev.getEndTime().getTime(),
+        allDay: ev.isAllDayEvent(),
+        calendar: cal.getName(),
+      });
+    });
+  });
+  list.sort(function (a, b) { return a.start - b.start; });
+  return list;
+}
+
+function startOfToday() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+// 最初に一度だけ、上のメニューで「test」を選んで ▶実行 → カレンダーへのアクセスを許可してください
+function test() {
+  Logger.log(getEvents(new Date(startOfToday()), new Date(startOfToday() + 86400000)));
+}
