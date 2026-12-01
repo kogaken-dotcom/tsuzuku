@@ -2000,10 +2000,30 @@ document.addEventListener('click', (e) => {
     // Googleカレンダー・ウィジェット
     case 'gcalcopy': if (!S.gcal.key) { S.gcal.key = genKey(); save(); } showCopy('gcal'); break;
     case 'widgetcopy': showCopy('widget'); break;
+    case 'gcalkey': {
+      const key = ($('#gcalKey') ? $('#gcalKey').value : '').trim().replace(/^['"]|['"];?$/g, '');
+      if (key.length < 8) { toast('合言葉をそのまま貼り付けてください'); break; }
+      S.gcal.key = key; S.gcal.error = ''; save(); syncGcal(true);
+      break;
+    }
+    case 'gcalshare': {
+      const link = `${S.gcal.url}?k=${encodeURIComponent(S.gcal.key)}`;
+      copyText(link);
+      const ta = document.querySelector('.copy-area[data-copy="share"]');
+      if (ta) { ta.value = link; ta.hidden = false; ta.select(); }
+      toast('📋 連携URLをコピーしました。もう1台の「接続」欄に貼り付けてください');
+      break;
+    }
     case 'gcalsave': {
-      const url = ($('#gcalUrl') ? $('#gcalUrl').value : '').trim();
+      let url = ($('#gcalUrl') ? $('#gcalUrl').value : '').trim();
+      // 「ほかの端末用の連携URL」（?k=合言葉 つき）や、手入力の合言葉を受け付ける
+      const km = url.match(/[?&]k=([^&#]+)/);
+      const typedKey = ($('#gcalKey') ? $('#gcalKey').value : '').trim().replace(/^['"]|['"];?$/g, '');
+      if (km) S.gcal.key = decodeURIComponent(km[1]);
+      else if (typedKey.length >= 8) S.gcal.key = typedKey;
+      url = url.split('?')[0];
       if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec/.test(url)) { toast('「https://script.google.com/macros/s/…/exec」の形のURLを貼り付けてください'); break; }
-      if (!S.gcal.key) { toast('先に「連携用スクリプトをコピー」からやり直してください'); break; }
+      if (!S.gcal.key) { toast('合言葉がありません。もう1台の「ほかの端末用の連携URL」を貼るか、下の合言葉の欄に入力してください'); break; }
       S.gcal.url = url.split('?')[0]; S.gcal.error = '';
       save(); syncGcal(true);
       break;
@@ -2326,7 +2346,7 @@ async function syncGcal(manual) {
   try {
     const res = await fetch(`${g.url}?key=${encodeURIComponent(g.key)}&action=events&from=${from.getTime()}&to=${to.getTime()}`);
     const j = await res.json();
-    if (j.error) throw new Error(j.error === 'unauthorized' ? '合言葉が一致しません。スクリプトをコピーし直して、もう一度デプロイしてください' : String(j.error));
+    if (j.error) throw new Error(j.error === 'unauthorized' ? '合言葉が一致しません。下の「合言葉を直す」に、Google側のスクリプトの合言葉を貼り付けてください' : String(j.error));
     g.events = (j.events || []).slice(0, 60).map((e) => ({
       title: String(e.title || '（タイトルなし）').slice(0, 60), start: Number(e.start), end: Number(e.end),
       allDay: !!e.allDay, calendar: String(e.calendar || '').slice(0, 30),
@@ -2402,10 +2422,18 @@ function gcalSection() {
   if (on) {
     return `<h3>📅 Googleカレンダー・ウィジェット</h3>
       <div class="small ${g.error ? 'danger' : 'muted'}">${g.error ? `⚠️ ${esc(g.error)}` : `✅ 連携中 ・ 今日の予定 ${cnt}件 ・ 最終同期 ${last}`}</div>
+      ${g.error ? `<div class="keyfix">
+        <b>🔑 合言葉を直す</b>
+        <small>Google側のスクリプトの7行目 <code>const KEY = '……';</code> の '' の中身をコピーして、ここに貼り付けてください</small>
+        <div class="todo-add"><input id="gcalKey" placeholder="合言葉" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="primary" data-act="gcalkey">保存</button></div>
+      </div>` : ''}
       <div class="row" style="flex-wrap:wrap;margin-top:8px">
         <button class="ghost" data-act="gcalsync">🔄 今すぐ同期</button>
+        <button class="ghost" data-act="gcalshare">📋 ほかの端末用の連携URL</button>
         <button class="ghost danger" data-act="gcaloff">連携を解除</button>
       </div>
+      <textarea class="copy-area" data-copy="share" readonly hidden></textarea>
+      <div class="small muted" style="margin-top:6px">スマホとパソコンなど2台で使うときは、「ほかの端末用の連携URL」をもう1台の「接続」欄に貼るだけで連携できます（合言葉入り）。</div>
       <details class="setup"><summary>📱 iPhoneのホーム画面にウィジェットを置く</summary>
         <ol>
           <li>App Storeで無料アプリ「<b>Scriptable</b>」を入れる</li>
@@ -2429,7 +2457,15 @@ function gcalSection() {
         <li>表示された「ウェブアプリのURL」をコピーして、下に貼り付け →「接続」</li>
       </ol>
       <div class="todo-add"><input id="gcalUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"><button class="primary" data-act="gcalsave">接続</button></div>
-      <div class="small muted">予定はあなたのGoogleアカウントから、この端末に直接読み込まれます。アクセスを「全員」にしても、この端末で作った合言葉がないと中身は読めません。</div>
+      <details class="other-dev"><summary>ほかの端末（パソコンなど）でスクリプトを作った場合</summary>
+        <div class="small muted" style="margin:6px 0">次のどちらかで、合言葉をそろえてください。</div>
+        <ul class="small">
+          <li>もう1台の ⚙️ →「📋 ほかの端末用の連携URL」で出るURLを、上の欄にそのまま貼って「接続」</li>
+          <li>または、Google側のスクリプト7行目 <code>const KEY = '……';</code> の '' の中身を下に入れてから、上で「接続」</li>
+        </ul>
+        <input id="gcalKey" placeholder="合言葉（必要なときだけ）" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </details>
+      <div class="small muted">予定はあなたのGoogleアカウントから、この端末に直接読み込まれます。アクセスを「全員」にしても、合言葉がないと中身は読めません。</div>
     </details>
 `;
 }

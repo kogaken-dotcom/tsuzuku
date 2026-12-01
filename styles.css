@@ -687,3 +687,12 @@ details.setup ol li .copy-area { margin-top: 8px; }
 }
 main { padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); }
 #fab { right: calc(18px + env(safe-area-inset-right)); }
+
+/* ---------- 合言葉の入力 ---------- */
+.keyfix { background: rgba(255, 107, 107, .1); border: 1px solid rgba(255, 107, 107, .4); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+.keyfix b { display: block; margin-bottom: 2px; }
+.keyfix small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+details.other-dev { margin: 10px 0 6px; }
+details.other-dev summary { font-size: 13px; color: var(--muted); }
+details.other-dev ul { padding-left: 18px; margin: 4px 0 8px; display: flex; flex-direction: column; gap: 4px; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--card); border-radius: 4px; padding: 0 4px; font-size: .95em; }
