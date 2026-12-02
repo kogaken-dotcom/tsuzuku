@@ -880,12 +880,23 @@ function scheduleClock(items) {
   const now = nowMin();
   const ang = (m) => (m / 1440) * 2 * Math.PI - Math.PI / 2;
   const pt = (m, rad) => [c + rad * Math.cos(ang(m)), c + rad * Math.sin(ang(m))];
+  // 色は「状態」で分ける：完了＝緑／いま＝オレンジ／これから＝青／やり残し＝黄（点線）／カレンダー＝灰色（点線）
+  const stateOf = (i) => {
+    const s = toMin(i.time);
+    if (i.kind === 'gcal') return 'cal';
+    if (i.done) return 'done';
+    if (s <= now && now < s + i.minutes) return 'now';
+    return s + i.minutes <= now ? 'late' : 'next';
+  };
+  const count = { done: 0, now: 0, next: 0, late: 0, cal: 0 };
   const arcs = items.map((i) => {
+    const st = stateOf(i);
+    count[st]++;
     const s = toMin(i.time), e = Math.min(1440, s + Math.max(i.minutes, 12));
     const [x1, y1] = pt(s + 2, r), [x2, y2] = pt(e - 2, r); // 2分ずつ空けて、隣の予定と区切る
     const large = e - s > 720 ? 1 : 0;
     return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}"
-      stroke="${i.color}" stroke-width="${w}" fill="none" class="arc ${i.done ? 'done' : ''} ${i.kind === 'gcal' ? 'gcal' : ''}"><title>${i.time} ${esc(i.title)}${i.done ? '（完了）' : ''}</title></path>`;
+      stroke-width="${w}" fill="none" class="arc st-${st}"><title>${i.time} ${esc(i.title)}（${CLOCK_STATES[st]}）</title></path>`;
   }).join('');
   let ticks = '';
   for (let h = 0; h < 24; h++) {
@@ -907,11 +918,12 @@ function scheduleClock(items) {
     </svg>
     <div class="clock-center">
       <b>${fmtMin(now)}</b>
-      <span>${next ? `次 ${next.time}<br>${esc(next.title)}` : own.length && doneN === own.length ? '全部完了' : ''}</span>
+      <span>${next ? `${toMin(next.time) <= now ? 'いま' : `次 ${next.time}`}<br>${esc(next.title)}` : own.length && doneN === own.length ? '全部完了' : ''}</span>
     </div>
-    <div class="clock-note">${own.length ? `${doneN} / ${own.length} 完了 ・ 濃い色＝完了` : ''}${items.length > own.length ? `${own.length ? ' ・ ' : ''}灰色＝Googleカレンダー` : ''}</div>
+    <div class="clock-legend">${Object.keys(CLOCK_STATES).filter((k) => count[k]).map((k) => `<span><i class="lg st-${k}"></i>${CLOCK_STATES[k]} ${count[k]}</span>`).join('')}</div>
   </div>`;
 }
+const CLOCK_STATES = { done: '完了', now: 'いま', next: 'これから', late: 'やり残し', cal: 'カレンダー' };
 function openBlock(b) {
   const src = b || { emoji: '⏰', title: '', time: '07:00', minutes: 30, days: [0, 1, 2, 3, 4, 5, 6] };
   openForm(`<form method="dialog" id="blockForm">

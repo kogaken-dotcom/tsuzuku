@@ -696,3 +696,21 @@ details.other-dev { margin: 10px 0 6px; }
 details.other-dev summary { font-size: 13px; color: var(--muted); }
 details.other-dev ul { padding-left: 18px; margin: 4px 0 8px; display: flex; flex-direction: column; gap: 4px; }
 code { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--card); border-radius: 4px; padding: 0 4px; font-size: .95em; }
+
+/* ---------- 日程の円：状態ごとの色 ---------- */
+.clock .arc { opacity: 1; stroke-dasharray: none; }
+.clock .arc.st-done { stroke: #3ddc84; }
+.clock .arc.st-now  { stroke: #ff7a1a; }
+.clock .arc.st-next { stroke: #3987e5; }
+.clock .arc.st-late { stroke: #f5c542; stroke-dasharray: 7 4; }
+.clock .arc.st-cal  { stroke: #8a94a6; stroke-dasharray: 3 3; opacity: .8; }
+.clock .hand { stroke: var(--text); }
+.clock .hub { fill: var(--text); }
+.clock-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 12px; margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.clock-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.clock-legend .lg { display: inline-block; width: 14px; height: 8px; border-radius: 4px; }
+.lg.st-done { background: #3ddc84; }
+.lg.st-now  { background: #ff7a1a; }
+.lg.st-next { background: #3987e5; }
+.lg.st-late { background: repeating-linear-gradient(90deg, #f5c542 0 5px, transparent 5px 7px); }
+.lg.st-cal  { background: repeating-linear-gradient(90deg, #8a94a6 0 3px, transparent 3px 5px); }

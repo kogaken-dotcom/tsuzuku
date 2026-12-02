@@ -37,9 +37,11 @@ if (snap && snap.items) {
 (data.events || []).filter((e) => !e.allDay).forEach((e) => {
   const s = Math.max(e.start, from.getTime());
   const en = Math.min(e.end, to.getTime());
-  items.push({ s: Math.round((s - from.getTime()) / 60000), len: Math.max(10, Math.round((en - s) / 60000)), name: e.title, done: false, color: '#8a94a6' });
+  items.push({ s: Math.round((s - from.getTime()) / 60000), len: Math.max(10, Math.round((en - s) / 60000)), name: e.title, done: false, cal: true });
 });
 items.sort((a, b) => a.s - b.s);
+// 色は状態で分ける（アプリの円と同じ）：完了＝緑／いま＝オレンジ／これから＝青／やり残し＝黄／カレンダー＝灰色
+const colorFor = (i) => i.cal ? '#8a94a6' : i.done ? '#3ddc84' : (i.s <= nowMin && nowMin < i.s + i.len) ? '#ff7a1a' : (i.s + i.len <= nowMin ? '#f5c542' : '#3987e5');
 const upcoming = items.filter((i) => !i.done && i.s + i.len > nowMin).slice(0, 4);
 
 function ring(size) {
@@ -67,12 +69,12 @@ function ring(size) {
     ctx.strokePath();
   };
   arc(0, 1440, '#1f2530', 1);
-  items.forEach((i) => arc(i.s + 3, Math.min(1440, i.s + Math.max(i.len, 12)) - 3, i.color, i.done ? 1 : 0.45));
+  items.forEach((i) => arc(i.s + 3, Math.min(1440, i.s + Math.max(i.len, 12)) - 3, colorFor(i), i.cal ? 0.8 : 1));
   const hand = new Path();
   hand.move(pt(nowMin, r - w / 2 - 2));
   hand.addLine(pt(nowMin, r + w / 2 + 2));
   ctx.addPath(hand);
-  ctx.setStrokeColor(ACCENT);
+  ctx.setStrokeColor(FG);
   ctx.setLineWidth(size * 0.022);
   ctx.strokePath();
   ctx.setTextAlignedCenter();
@@ -130,7 +132,7 @@ if (family === 'small') {
     line.centerAlignContent();
     const dot = line.addText('●');
     dot.font = Font.systemFont(9);
-    dot.textColor = new Color(i.color);
+    dot.textColor = new Color(colorFor(i));
     const tm = line.addText(hhmm(i.s));
     tm.font = Font.boldMonospacedSystemFont(12);
     tm.textColor = i.s <= nowMin ? ACCENT : MUTED;
